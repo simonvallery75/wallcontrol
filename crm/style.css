@@ -42,3 +42,6 @@ th{background:#18221b;color:#a2b3a5;border-color:#344235}td{border-color:#303d32
 .request-count[hidden],.send-notification[hidden]{display:none}
 .send-notification{position:fixed;right:24px;bottom:24px;z-index:90;width:330px;max-width:calc(100vw - 32px);padding:20px;background:#26372c;border:1px solid #657e60;border-radius:16px;box-shadow:0 16px 45px #0005;color:#eff5eb}
 .send-notification strong{display:block;margin-bottom:14px}.send-notification>div{display:flex;align-items:center;gap:12px}
+
+.logo-mark,aside .logo-mark{height:42px;width:42px;object-fit:contain;background:none;border-radius:0}
+.auth-brand span{white-space:nowrap}
