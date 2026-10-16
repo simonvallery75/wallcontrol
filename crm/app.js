@@ -1,0 +1,239 @@
+function contactCopy(value,label){return value?'<button type="button" class="wallet-id-copy contact-copy" data-copy-contact="'+esc(value)+'" data-copy-label="'+label+'" title="Copy '+label.toLowerCase()+'" aria-label="Copy '+label.toLowerCase()+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg></button>':'';}
+const userDisplayName=u=>(u.role==='player'&&!u.first_name&&!u.last_name&&/^Wallet [A-Z0-9]{6}$/i.test(u.name||''))?'Unnamed user':u.name;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const assetAmount=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:8});
+const dollars=v=>v===null||v===undefined?'—':Number(v).toLocaleString(undefined,{style:'currency',currency:'USD',maximumFractionDigits:2});
+const date=v=>new Date(v).toLocaleString();
+let mode='login',data,view='overview',adjustment,activeGroup=null,addressSelection={groupId:'',userId:'',asset:'eth'};
+async function api(route,body){const r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok)throw Error(value.error);return value;}
+function authMode(next){mode=next;$('#name-label').hidden=mode!=='setup';$('#auth-title').textContent=mode==='setup'?'Create your owner account.':'Welcome back.';$('#auth-submit').textContent=mode==='setup'?'Create owner account':'Sign in';$('#auth-sub').textContent=mode==='setup'?'Set up the super admin who manages groups and admins.':'Sign in with your email and password.';}
+$('#auth-form').onsubmit=async e=>{e.preventDefault();$('#auth-error').textContent='';$('#auth-submit').disabled=true;try{await api(mode,{name:$('#name').value,email:$('#email').value,password:$('#password').value});$('#password').value='';await start();}catch(e){$('#auth-error').textContent=e.message;}finally{$('#auth-submit').disabled=false;}};
+let renderedKey='',userUi={query:'',filter:'all',open:[]},groupTab='Users';
+async function start(){const key=view+'|'+(activeGroup||'');if(key===renderedKey){userUi={query:$('#user-search')?.value||'',filter:$('#user-filter')?.value||'all',open:Array.from(document.querySelectorAll('[data-user-card][open]')).map(e=>e.dataset.userCard)};}else{userUi={query:'',filter:'all',open:[]};groupTab='Users';}renderedKey=key;data=await api('dashboard'+(activeGroup?'?groupId='+encodeURIComponent(activeGroup):''));$('#auth').hidden=true;$('#workspace').hidden=false;$('#current-name').textContent=data.user.name;$('#current-role').textContent=data.user.role==='superadmin'?'Super admin':'Group admin';$('#groups-nav').hidden=data.user.role!=='superadmin';$('#admins-nav').hidden=data.user.role!=='superadmin';$('#scope-label').textContent=activeGroup?'GROUP WORKSPACE':data.user.role==='superadmin'?'ALL GROUPS':data.groups[0]?.name||'YOUR GROUP';render();pollSendNotifications();}
+$('#logout').onclick=async()=>{await api('logout',{});location.href='/crm/';};
+$('#refresh').onclick=()=>start().catch(message);
+let messageTimer;function message(e){$('#message').textContent=e.message||e;$('#message').classList.toggle('is-error',e instanceof Error);clearTimeout(messageTimer);messageTimer=setTimeout(()=>{$('#message').textContent='';},6500);}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;activeGroup=null;$('#message').textContent='';start().catch(message);});
+const assetName=id=>data.assets?.find(a=>a.id===id)?.name||id.toUpperCase();
+const groupName=id=>data.groups.find(g=>g.id===id)?.name||'Unassigned';
+const empty=t=>`<div class="empty">${esc(t)}</div>`;
+const panel=(title,content)=>`<section class="panel"><div class="panel-head"><h2>${title}</h2></div>${content}</section>`;
+const table=(heads,rows)=>rows.length?`<div class="table-wrap"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:empty('Nothing here yet.');
+function render(){document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view||(view==='group'&&b.dataset.view==='groups')));$('#page-title').textContent={requests:'Send requests',overview:'Overview',players:'Users',admins:'Admins',claims:'Claim users',activity:'Activity log',groups:'Groups',addresses:'Address settings',group:data.groups[0]?.name||'Group'}[view];const players=data.users.filter(u=>u.role==='player');let html='';
+ if(view==='requests')html=renderSendRequests();
+ if(view==='overview')html=renderOverview(players);
+ if(view==='groups'){html=panel('Create a group',`<form id="group-form" class="panel-body inline-form"><label>Group name<input name="name" required maxlength="80" placeholder="New group"></label><button class="primary">Create group</button></form>`)+panel('Groups',table(['Group','Admins','Users'],data.groups.map(g=>`<tr><td><button class="text-button" data-open-group="${g.id}">${esc(g.name)} →</button></td><td>${data.users.filter(u=>u.group_id===g.id&&u.role==='admin').length}</td><td>${players.filter(u=>u.group_id===g.id).length}</td></tr>`)))+panel('Create admin',data.groups.length?`<form id="admin-form" class="panel-body form-grid"><label>Group<select name="groupId" required>${data.groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label><label>Email address<input name="email" type="email" required autocomplete="off"></label><label>Password<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label><p class="sub">This admin can manage only users and wallets in the selected group. Minimum 10 characters for the password.</p><button class="primary">Create admin</button><p id="admin-error" class="error" role="alert"></p></form>`:empty('Create a group first.'))+panel('Group admins',table(['Admin','Group','Status'],data.users.filter(u=>u.role==='admin').map(u=>`<tr><td>${esc(userDisplayName(u))}<small>${esc(u.wallet_id||u.email)}</small></td><td>${esc(groupName(u.group_id))}</td><td>${u.disabled?'Suspended':'Active'}</td></tr>`)));}
+ if(view==='group'){html='<button class="secondary" id="back-groups">← All groups</button><p class="sub group-intro">Users, wallets and recorded activity for this group.</p><button class="secondary" id="group-addresses">Manage addresses</button>'+panel('Group admins',table(['Admin','Email','Status'],data.users.filter(u=>u.role==='admin').map(u=>`<tr><td>${esc(userDisplayName(u))}</td><td>${esc(u.email)}</td><td>${u.disabled?'Suspended':'Active'}</td></tr>`)));}
+ if(view==='players'||view==='group')html+=renderUserDirectory(players);
+ if(view==='admins'){html=panel('Create admin',data.groups.length?`<form id="admin-form" class="panel-body form-grid"><label>Group<select name="groupId" required>${data.groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label><label>Email address<input name="email" type="email" required autocomplete="off"></label><label>Password<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label><p class="sub">This admin can manage only users and wallets in the selected group. Minimum 10 characters for the password.</p><button class="primary">Create admin</button><p id="admin-error" class="error" role="alert"></p></form>`:empty('Create a group first.'))+panel('Group admins',table(['Admin','Group','Status'],data.users.filter(u=>u.role==='admin').map(u=>`<tr><td>${esc(userDisplayName(u))}<small>${esc(u.wallet_id||u.email)}</small></td><td>${esc(groupName(u.group_id))}</td><td>${u.disabled?'Suspended':'Active'}</td></tr>`)));}
+ if(view==='activity'||view==='group'){html+=panel('Transaction history',table(['When','Transaction ID','User','Admin','Change','After','Status','Sender address','USD at adjustment','Rate'],data.ledger.map(l=>`<tr><td>${esc(date(l.created_at))}</td><td><span class="copyable-value"><span class="copyable-text" title="${esc(l.id)}">${esc(l.id)}</span>${contactCopy(l.id,'Transaction ID')}</span></td><td>${esc(l.name)}<small>${esc(l.asset.toUpperCase())}</small></td><td>${esc(l.actor_name)}</td><td>${l.delta>0?'+':''}${assetAmount(l.delta)}</td><td>${l.status==='pending'?'—':assetAmount(l.balance_after)}</td><td>${l.status==='awaiting_review'?'Awaiting approval':l.status==='declined'?'Declined':l.status==='pending'?'Processing':'Completed'}</td><td><span class="copyable-value"><span class="copyable-text" title="${esc(l.from_address||'')}">${esc(l.from_address||'—')}</span>${contactCopy(l.from_address,'Sender address')}</span></td><td>${dollars(l.usd_value)}</td><td>${dollars(l.quote_price)}</td></tr>`)))+panel('Account activity',table(['When','Who','Action','Target','Group'],data.audit.map(a=>`<tr><td>${esc(date(a.created_at))}</td><td>${esc(a.actor_name||'System')}</td><td>${esc(a.action.replaceAll('.',' '))}</td><td>${esc(a.target_name||'—')}</td><td>${esc(groupName(a.group_id))}</td></tr>`)));}
+ if(view==='addresses')html=renderAddressSettings();
+ if(view==='claims')html=renderClaims();
+ $('#view').innerHTML=html;
+ enhanceWorkspace();
+ enhanceGroupRemoval();
+ $('#group-addresses')?.addEventListener('click',()=>{addressSelection.groupId=activeGroup;view='addresses';render();});
+ wireAddressSettings();
+ wireClaims();
+ document.querySelectorAll('[data-open-group]').forEach(b=>b.onclick=async()=>{try{activeGroup=b.dataset.openGroup;view='group';await start();window.scrollTo(0,0);}catch(e){activeGroup=null;view='groups';message(e);}});
+ $('#back-groups')?.addEventListener('click',()=>{activeGroup=null;view='groups';start().catch(message);});
+ $('#group-form')?.addEventListener('submit',async e=>{e.preventDefault();try{await api('groups',Object.fromEntries(new FormData(e.target)));await start();message('Group created. Open Add admin to give someone access.');}catch(e){message(e);}});
+ $('#admin-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,button=form.querySelector('button');button.disabled=true;$('#admin-error').textContent='';try{await api('admins',Object.fromEntries(new FormData(form)));form.reset();await start();message('Admin created. They can sign in with the email and password you assigned.');}catch(e){$('#admin-error').textContent=e.message;}finally{button.disabled=false;}});
+ document.querySelectorAll('[data-copy-contact]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(b.dataset.copyContact);message(b.dataset.copyLabel+' copied.');}catch{message(new Error('Could not copy. Please select and copy the value.'));}});
+ document.querySelectorAll('[data-copy-wallet-id]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(b.dataset.copyWalletId);message('Wallet ID copied.');}catch{message(new Error('Could not copy. Please select and copy the Wallet ID.'));}});
+ document.querySelectorAll('[data-review-send]').forEach(b=>b.onclick=()=>openSendReview(b.dataset.reviewSend,b.dataset.decision));
+ document.querySelectorAll('[data-edit-user]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();openUserDetails(b.dataset.editUser);});
+ document.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>api('users/status',{userId:b.dataset.status,disabled:b.dataset.disabled==='true'}).then(start).catch(message));
+ document.querySelectorAll('[data-credit]').forEach(b=>b.onclick=()=>openAdjustment(data.wallets.find(w=>w.id===b.dataset.credit)));
+
+}
+let activeQuote=null,editCurrency='ASSET',quoteTimer,quoteRequest=0,submitting=false;
+function updateQuoteState(){const valid=activeQuote&&activeQuote.expiresAt>Date.now();$('#credit-submit').disabled=!valid||submitting;if(activeQuote&&!valid)$('#credit-rate').textContent='Quote expired. Refresh it to review the current conversion.';}
+function convertAmount(){if(!activeQuote)return;try{if(editCurrency==='USD'){const value=$('#credit-usd').value.trim();$('#credit-delta').value=value?WalAmounts.format(WalAmounts.fromUsd(value,activeQuote.price)):'';}else{const value=$('#credit-delta').value.trim();$('#credit-usd').value=value?WalAmounts.toUsd(WalAmounts.toUnits(value),activeQuote.price):'';}$('#credit-error').textContent='';}catch(e){$('#credit-error').textContent=e.message;}}
+async function refreshQuote(){const request=++quoteRequest;activeQuote=null;updateQuoteState();$('#credit-rate').textContent='Loading market quote…';try{const q=await api('quote?asset='+encodeURIComponent(adjustment.asset));if(request!==quoteRequest||!$('#credit-dialog').open)return;activeQuote=q;$('#credit-rate').textContent='1 '+adjustment.asset.toUpperCase()+' = '+dollars(q.price)+' · Updated '+date(q.updatedAt);convertAmount();updateQuoteState();}catch(e){if(request===quoteRequest){$('#credit-rate').textContent='Market quote unavailable';$('#credit-error').textContent=e.message;}}}
+function openAdjustment(w){adjustment={walletId:w.id,asset:w.asset,groupId:w.group_id,requestKey:crypto.randomUUID()};$('#credit-form').reset();loadSenderDefault();$('#credit-error').textContent='';$('#credit-title').textContent='Add '+assetName(w.asset)+' · '+w.name;$('#credit-asset-label').textContent=assetName(w.asset)+' amount ('+w.asset.toUpperCase()+')';editCurrency='ASSET';activeQuote=null;submitting=false;$('#credit-dialog').showModal();clearInterval(quoteTimer);quoteTimer=setInterval(updateQuoteState,1000);refreshQuote();}
+$('#credit-delta').oninput=()=>{editCurrency='ASSET';convertAmount();};$('#credit-usd').oninput=()=>{editCurrency='USD';convertAmount();};
+$('#credit-refresh').onclick=refreshQuote;
+$('#credit-cancel').onclick=()=>$('#credit-dialog').close();
+$('#credit-dialog').addEventListener('close',()=>{clearInterval(quoteTimer);quoteRequest++;activeQuote=null;});
+$('#credit-form').onsubmit=async e=>{e.preventDefault();if(submitting)return;if(!activeQuote||activeQuote.expiresAt<=Date.now()){updateQuoteState();return;}const amount=(editCurrency==='USD'?$('#credit-usd'):$('#credit-delta')).value.trim();submitting=true;updateQuoteState();try{await api('points',{walletId:adjustment.walletId,requestKey:adjustment.requestKey,amount,currency:editCurrency,quoteId:activeQuote.id,delayMinutes:Number($('#credit-delay').value),senderAddress:$('#credit-sender').value.trim()});$('#credit-dialog').close();await start();message(Number($('#credit-delay').value)>0?'Credit scheduled. The user will see Processing until it becomes available.':'Balance updated. The user will see the change on refresh.');}catch(e){$('#credit-error').textContent=e.message;}finally{submitting=false;updateQuoteState();}};
+(async()=>{try{history.replaceState(null,'','/crm/');const status=await api('status');if(status.needsSetup){authMode('setup');return;}try{await start();}catch{authMode('login');}}catch(e){$('#auth-error').textContent=e.message;}})();
+
+function renderAddressSettings(){
+ if(!data.groups.length)return panel('Address settings',empty('Create a group first.'));
+ if(!data.groups.some(g=>g.id===addressSelection.groupId))addressSelection.groupId=activeGroup||data.groups[0].id;
+ const users=data.users.filter(u=>u.role==='player'&&u.group_id===addressSelection.groupId);
+ if(!users.some(u=>u.id===addressSelection.userId))addressSelection.userId='';
+ const settings=data.addressSettings.filter(s=>s.group_id===addressSelection.groupId);
+ return panel('Default addresses & user overrides',`<p class="sub">Set an address for everyone in a group, or override it for one user. A user override takes priority. Resetting an override restores the group default; without a group default, the wallet uses its generated address.</p><form id="address-form" class="form-grid"><label>Group<select id="address-group">${data.groups.map(g=>`<option value="${g.id}" ${g.id===addressSelection.groupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label><label>Apply to<select id="address-user"><option value="">Everyone in this group</option>${users.map(u=>`<option value="${u.id}" ${u.id===addressSelection.userId?'selected':''}>${esc(userDisplayName(u))} — ${esc(u.email)}</option>`).join('')}</select></label><label>Asset<select id="address-asset">${data.assets.map(a=>`<option value="${a.id}" ${a.id===addressSelection.asset?'selected':''}>${esc(a.name)} (${esc(a.symbol)})</option>`).join('')}</select></label><label>Address<input id="address-value" maxlength="200" autocomplete="off" placeholder="Enter an address"></label><p id="address-inheritance" class="sub"></p><div class="actions"><button class="primary" type="submit">Save address</button><button class="secondary" type="button" id="address-generate">Generate & save</button><button class="secondary" type="button" id="address-reset">Reset to default</button><button class="secondary" type="button" data-copy-input="address-value" data-copy-label="Wallet address">Copy address</button></div><p id="address-error" class="error" role="alert"></p></form>`)+panel('Configured addresses',table(['Asset','Applies to','Address','Updated'],settings.map(s=>`<tr><td>${esc(assetName(s.asset))}</td><td>${s.user_id?esc(users.find(u=>u.id===s.user_id)?.name||'User'):'Everyone in group'}</td><td class="address-cell">${esc(s.address)}${contactCopy(s.address,'Wallet address')}</td><td>${esc(date(s.updated_at))}</td></tr>`)));
+}
+function wireAddressSettings(){
+ if(!$('#address-form'))return;
+ const selection=()=>{addressSelection={groupId:$('#address-group').value,userId:$('#address-user').value,asset:$('#address-asset').value};};
+ const selected=data.addressSettings.find(s=>s.group_id===addressSelection.groupId&&s.asset===addressSelection.asset&&(s.user_id||'')===addressSelection.userId);
+ const inherited=data.addressSettings.find(s=>s.group_id===addressSelection.groupId&&s.asset===addressSelection.asset&&!s.user_id);
+ $('#address-value').value=selected?.address||'';
+ $('#address-inheritance').textContent=selected?'Currently using this saved address.':addressSelection.userId&&inherited?'Using group default: '+inherited.address:'Each wallet uses its own generated address.';
+ for(const id of ['address-group','address-user','address-asset'])$('#'+id).onchange=()=>{selection();if(id==='address-group')addressSelection.userId='';render();};
+ async function saveAddress(mode){selection();const buttons=[...$('#address-form').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('#address-error').textContent='';try{await api('addresses',{...addressSelection,mode,address:$('#address-value').value});await start();message(mode==='reset'?'Address setting removed. Default behavior restored.':'Address saved. Users will see it the next time they open Receive.');}catch(e){$('#address-error').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
+ $('#address-form').onsubmit=e=>{e.preventDefault();saveAddress('manual');};$('#address-generate').onclick=()=>saveAddress('generate');$('#address-reset').onclick=()=>saveAddress('reset');
+}
+
+setInterval(()=>{if(data?.ledger.some(l=>l.status==='pending')&&['activity','group'].includes(view)&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
+
+
+function claimGroupSelect(){return data.user.role==='superadmin'?'<label>Assign to group<select id="claim-group" required><option value="">Choose a group</option>'+data.groups.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')+'</select></label>':'';}
+function renderClaims(){return panel('Find a wallet',
+ '<form id="claim-search" class="panel-body inline-form"><label>Complete Wallet ID<input id="claim-id" required maxlength="9" placeholder="AB-123321" autocomplete="off"></label><button class="primary">Search</button></form><p class="sub">Enter the complete Wallet ID shared by the user. Partial IDs do not return results.</p><div id="claim-result" class="panel-body"></div>')+
+ (data.user.role==='superadmin'?panel('Unassigned users',table(['User','Wallet ID','Created','Status',''],data.users.filter(u=>u.role==='player'&&!u.group_id).map(u=>'<tr><td>'+esc(userDisplayName(u))+'</td><td>'+esc(u.wallet_id)+'</td><td>'+esc(date(u.created_at))+'</td><td>'+(u.disabled?'Suspended':u.recovery_confirmed?'Ready':'Setup incomplete')+'</td><td><button class="secondary" data-find-wallet="'+esc(u.wallet_id)+'">Assign</button></td></tr>'))):'');}
+function wireClaims(){
+ const form=$('#claim-search');if(!form)return;
+ let selected=null;
+ $('#claim-id').oninput=()=>{selected=null;$('#claim-result').replaceChildren();};
+ form.onsubmit=async e=>{e.preventDefault();selected=null;const box=$('#claim-result'),button=form.querySelector('button');box.replaceChildren();button.disabled=true;
+  try{const result=await api('claims/find',{walletId:$('#claim-id').value.trim()});selected=result.walletId;
+   box.innerHTML='<h3>'+esc(result.name)+'</h3><p>'+esc(result.walletId)+'</p><p class="sub">'+(result.groupId?'Currently assigned to '+esc(groupName(result.groupId)):'Unassigned')+'</p>'+claimGroupSelect()+'<button class="primary" id="claim-confirm" '+(!result.ready?'disabled':'')+'>'+(result.groupId?'Move to group':'Claim')+'</button><p class="sub">'+(!result.ready?'The user must complete wallet setup and be active.':'')+'</p><p id="claim-error" class="error"></p>';
+   $('#claim-confirm').onclick=async()=>{const claimButton=$('#claim-confirm');claimButton.disabled=true;try{await api('claims/assign',{walletId:selected,groupId:$('#claim-group')?.value});await start();message('User assigned to the group.');}catch(e){$('#claim-error').textContent=e.message;claimButton.disabled=false;}};
+  }catch(e){box.textContent=e.message;}finally{button.disabled=false;}
+ };
+ document.querySelectorAll('[data-find-wallet]').forEach(button=>button.onclick=()=>{$('#claim-id').value=button.dataset.findWallet;form.requestSubmit();});
+}
+
+// Presentation helpers: all actions continue through the existing scoped API.
+function uiIcon(name){const paths={requests:'M4 12h16M14 6l6 6-6 6',overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',players:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-4',claims:'M12 8v8M8 12h8M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',groups:'M3 7h7l2-3h9v16H3z',admins:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21v-2a7 7 0 0 1 14 0v2M19 8v6M16 11h6',addresses:'M4 6h16v14H4zM4 10h16M15 14h2',activity:'M3 12h4l3-7 4 14 3-7h4'};return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[name]||paths.players)+'"/></svg>';}
+const userBadge=u=>'<span class="user-avatar">'+esc((u.name||'W').slice(0,1).toUpperCase())+'</span>';
+const userState=u=>u.disabled?'Suspended':u.recovery_confirmed?(u.group_id?'Active':'Unassigned'):'Setup pending';
+const statePill=u=>'<span class="pill '+(u.disabled?'warning':!u.group_id?'neutral':'success')+'">'+userState(u)+'</span>';
+function renderOverview(players){
+ const pending=data.ledger.filter(l=>l.status==='pending').length;
+ const metrics=[['Total users',players.length,'players','Across your workspace'],['Active wallets',data.wallets.length,'addresses','Assets managed here'],['Groups',data.groups.length,'groups','Independent workspaces'],[data.user.role==='superadmin'?'Unassigned users':'Processing transfers',data.user.role==='superadmin'?players.filter(u=>!u.group_id).length:pending,'claims',data.user.role==='superadmin'?'Ready to find a home':'Scheduled to complete']];
+ return '<div class="welcome-banner"><div><span class="eyebrow">YOUR CONTROL CENTER</span><h2>Everything in its place.</h2><p>Manage your users, wallets and groups from one workspace.</p></div><button class="primary" data-go="claims">'+uiIcon('claims')+'Claim a user</button></div><div class="stats">'+metrics.map(([label,value,icon,caption])=>'<div class="stat"><div class="stat-label">'+label+uiIcon(icon)+'</div><strong>'+value+'</strong><small>'+caption+'</small></div>').join('')+'</div><div class="dashboard-grid">'+
+ panel('Recent users <button class="text-button" data-go="players">View all →</button>',players.length?'<div class="recent-users">'+players.slice(0,5).map(u=>'<button class="recent-user" data-open-user="'+esc(u.id)+'">'+userBadge(u)+'<span><strong>'+esc(userDisplayName(u))+'</strong><small>'+esc(u.wallet_id||u.email)+'</small></span>'+statePill(u)+'</button>').join('')+'</div>':empty('Your first user starts here. Claim a Wallet ID to add them.'))+
+ panel('Quick actions','<div class="quick-actions"><button data-go="claims">'+uiIcon('claims')+'<span><strong>Claim a user</strong><small>Connect a wallet to your group</small></span><b>→</b></button><button data-go="players">'+uiIcon('addresses')+'<span><strong>Manage balances</strong><small>Find a user and choose their wallet</small></span><b>→</b></button><button data-go="activity">'+uiIcon('activity')+'<span><strong>Review activity</strong><small>See recent changes and transactions</small></span><b>→</b></button></div>')+'</div>'+
+ panel('Latest activity <button class="text-button" data-go="activity">View all →</button>',data.audit.length?'<div class="timeline">'+data.audit.slice(0,5).map(a=>'<div><span class="timeline-dot"></span><p><strong>'+esc(a.action.replaceAll('.',' '))+'</strong><small>'+esc(a.actor_name||'System')+' · '+esc(a.target_name||'Workspace')+'</small></p><time>'+esc(date(a.created_at))+'</time></div>').join('')+'</div>':empty('Activity will appear as you manage your workspace.'));
+}
+function renderUserDirectory(players){return '<section class="panel user-directory"><div class="panel-head"><h2>Users <span class="count-badge">'+players.length+'</span></h2></div><div class="directory-tools"><label class="search-box">'+uiIcon('players')+'<input id="user-search" type="search" placeholder="Search name, Wallet ID, email or phone" aria-label="Search your users"></label><select id="user-filter" aria-label="Filter users"><option value="all">All statuses</option><option value="Active">Active</option><option value="Unassigned">Unassigned</option><option value="Suspended">Suspended</option><option value="Setup pending">Setup pending</option></select><span id="user-count">'+players.length+' users</span></div><div class="user-list">'+players.map(u=>{
+ const wallets=data.wallets.filter(w=>w.user_id===u.id);
+ return '<details class="user-card" data-user-card="'+esc(u.id)+'" data-search="'+esc((u.name+' '+(u.wallet_id||'')+' '+(u.contact_email||u.email||'')+' '+(u.phone||'')).toLowerCase())+'" data-state="'+userState(u)+'"><summary>'+userBadge(u)+'<span class="user-label"><strong>'+esc(userDisplayName(u))+'</strong><small class="user-wallet-id"><span>Wallet ID: '+esc(u.wallet_id||'Not assigned')+'</span>'+ (u.wallet_id?'<button type="button" class="wallet-id-copy" data-copy-wallet-id="'+esc(u.wallet_id)+'" title="Copy Wallet ID" aria-label="Copy Wallet ID '+esc(u.wallet_id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg></button>':'')+'</small><span class="user-contact"><span class="contact-label">Email</span> '+esc(u.contact_email||'Not provided')+contactCopy(u.contact_email,'Email')+'</span><span class="user-contact"><span class="contact-label">Phone</span> '+esc(u.phone||'Not provided')+contactCopy(u.phone,'Phone')+'</span></span><span class="user-group">'+esc(groupName(u.group_id))+'</span>'+statePill(u)+'<span class="wallet-count">'+wallets.length+' wallets</span>'+(u.group_id?'<button type="button" class="secondary user-row-edit" data-edit-user="'+esc(u.id)+'" aria-label="Edit '+esc(userDisplayName(u))+'">Edit</button>':'')+'<span class="chevron">⌄</span></summary><div class="user-detail"><div class="detail-heading"><span>WALLETS & BALANCES</span>'+ (u.group_id?'<button class="text-button" data-edit-user="'+esc(u.id)+'">Edit user details</button>':'') +'<button class="text-button" data-status="'+esc(u.id)+'" data-disabled="'+!u.disabled+'">'+(u.disabled?'Enable user':'Suspend user')+'</button></div>'+ (wallets.length?wallets.map(w=>'<div class="wallet-row"><span class="asset-token '+esc(w.asset)+'">'+esc(w.asset.toUpperCase().slice(0,1))+'</span><div class="wallet-description"><strong>'+esc(assetName(w.asset))+'</strong><small>'+esc(w.asset.toUpperCase())+'</small></div><div class="wallet-amount">'+assetAmount(w.balance)+' <small>'+esc(w.asset.toUpperCase())+'</small></div><button class="primary" data-credit="'+esc(w.id)+'" '+(!u.group_id?'disabled title="Assign this user to a group first"':'')+'>Adjust balance</button><details class="wallet-address"><summary>Address</summary><span>'+esc(w.address)+contactCopy(w.address,'Wallet address')+'</span></details></div>').join(''):empty('No wallets yet. The user can create one in the app.'))+'</div></details>';
+ }).join('')+'</div><div id="users-empty" class="empty" '+(players.length?'hidden':'')+'>No users found. Try another search or claim a wallet.</div></section>';}
+function goWorkspace(next){view=next;activeGroup=null;$('#message').textContent='';start().catch(message);}
+function enhanceWorkspace(){
+ const descriptions={overview:'A clear picture of your workspace.',players:'Find a user, open their wallets, and manage balances.',claims:'Connect a wallet to a group with its complete Wallet ID.',groups:'Manage your groups and the people who run them.',admins:'Create an admin with an email and password. They can sign in immediately.',addresses:'Choose default addresses and individual overrides.',activity:'A record of balance changes and account activity.',group:'Manage this group’s users, admins and activity.'};
+ $('#page-description').textContent=descriptions[view]||'';
+ document.querySelectorAll('nav [data-view]').forEach(b=>{if(!b.querySelector('svg'))b.innerHTML=uiIcon(b.dataset.view)+'<span>'+b.textContent+'</span>';});
+ $('#page-action').hidden=view==='claims';$('#page-action').textContent=view==='groups'?'+ New group':'+ Claim user';$('#page-action').onclick=()=>{if(view==='groups'){const d=$('#group-form').closest('details');d.open=true;d.scrollIntoView({behavior:'smooth',block:'center'});$('#group-form input').focus();}else goWorkspace('claims');};
+ document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>goWorkspace(b.dataset.go));
+ document.querySelectorAll('[data-open-user]').forEach(b=>b.onclick=async()=>{view='players';activeGroup=null;await start();const card=document.querySelector('[data-user-card="'+b.dataset.openUser+'"]');if(card){card.open=true;card.scrollIntoView({behavior:'smooth',block:'center'});}});
+ if($('#user-search')){
+  const filter=()=>{let count=0;document.querySelectorAll('[data-user-card]').forEach(card=>{const show=card.dataset.search.includes($('#user-search').value.trim().toLowerCase())&&($('#user-filter').value==='all'||card.dataset.state===$('#user-filter').value);card.hidden=!show;if(show)count++;});$('#user-count').textContent=count+' users';$('#users-empty').hidden=count>0;};
+  $('#user-search').oninput=filter;$('#user-filter').onchange=filter;$('#user-search').value=userUi.query;$('#user-filter').value=userUi.filter;document.querySelectorAll('[data-user-card]').forEach(card=>{card.open=userUi.open.includes(card.dataset.userCard);});filter();
+ }
+ if(view==='groups'){
+  for(const [formId,title,description] of [['group-form','New group','Create a separate workspace for your users.'],['admin-form','Add admin','Give an admin access to one group.']]){
+   const form=$('#'+formId);if(!form)continue;const section=form.closest('.panel'),details=document.createElement('details');details.className='panel form-disclosure';const summary=document.createElement('summary');summary.innerHTML='<span><strong>'+title+'</strong><small>'+description+'</small></span><b>＋</b>';details.append(summary);section.querySelector('.panel-head')?.remove();while(section.firstChild)details.append(section.firstChild);section.replaceWith(details);
+  }
+  const panels=Array.from($('#view').children),groupPanel=panels.find(p=>p.querySelector('.panel-head h2')?.textContent==='Groups');
+  if(groupPanel){groupPanel.querySelector('.table-wrap')?.remove();groupPanel.querySelector('.empty')?.remove();const grid=document.createElement('div');grid.className='group-grid';grid.innerHTML=data.groups.map(g=>'<button class="group-card" data-open-group="'+esc(g.id)+'"><span class="group-card-icon">'+uiIcon('groups')+'</span><strong>'+esc(g.name)+'</strong><small>'+data.users.filter(u=>u.group_id===g.id&&u.role==='player').length+' users · '+data.users.filter(u=>u.group_id===g.id&&u.role==='admin').length+' admins</small><span class="group-open">Open workspace →</span></button>').join('')||'<p class="empty">Create your first group to get started.</p>';groupPanel.append(grid);$('#view').prepend(groupPanel);}
+ }
+ if(view==='group'){
+  const sections=Array.from($('#view').children).filter(e=>e.classList.contains('panel'));const tabs=document.createElement('div');tabs.className='group-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Group sections');
+  const names=['Users','Admins','Activity'];names.forEach((name,index)=>{const button=document.createElement('button');button.textContent=name;button.setAttribute('role','tab');const activate=()=>{groupTab=name;tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b===button)));sections.forEach(section=>{const title=section.querySelector('h2')?.textContent||'';section.hidden=name==='Users'?!section.classList.contains('user-directory'):name==='Admins'?title!=='Group admins':!['Transaction history','Account activity'].includes(title);});};button.onclick=activate;tabs.append(button);});$('#view').insertBefore(tabs,sections[0]);Array.from(tabs.children).find(b=>b.textContent===groupTab)?.click();
+ }
+}
+
+
+let groupRemoval=null,removalPreviewRequest=0;
+function enhanceGroupRemoval(){
+ if(data.user.role!=='superadmin')return;
+ const buttons=group=>{const div=document.createElement('div');div.className='group-removal-actions';for(const [mode,label] of [['delete','Delete group'],['terminate','Terminate']]){const button=document.createElement('button');button.type='button';button.className=mode==='terminate'?'danger-link':'secondary';button.textContent=label;button.onclick=()=>openGroupRemoval(group.id,mode);div.append(button);}return div;};
+ if(view==='groups')document.querySelectorAll('.group-card[data-open-group]').forEach(card=>{const group=data.groups.find(g=>g.id===card.dataset.openGroup),wrap=document.createElement('div');wrap.className='group-tile';card.replaceWith(wrap);wrap.append(card,buttons(group));});
+ if(view==='group'&&activeGroup){const zone=document.createElement('section');zone.className='danger-zone';const description=document.createElement('p');description.textContent='Group removal · Super admin only';zone.append(description,buttons(data.groups[0]));$('#view').append(zone);}
+}
+async function openGroupRemoval(groupId,mode){
+ const request=++removalPreviewRequest;groupRemoval=null;$('#remove-group-error').textContent='';$('#remove-group-name').value='';$('#remove-group-summary').replaceChildren();$('#remove-group-submit').disabled=true;$('#remove-group-label').hidden=mode!=='terminate';$('#remove-group-name').required=mode==='terminate';$('#remove-group-title').textContent=mode==='terminate'?'Terminate group':'Delete group';$('#remove-group-description').textContent='Loading the deletion summary…';$('#remove-group-submit').textContent=mode==='terminate'?'Terminate permanently':'Delete group';$('#remove-group-dialog').showModal();
+ try{const preview=await api('groups/removal-preview',{groupId});if(request!==removalPreviewRequest||!$('#remove-group-dialog').open)return;groupRemoval={...preview,mode};$('#remove-group-title').textContent=(mode==='terminate'?'Terminate ':'Delete ')+preview.group.name;$('#remove-group-description').textContent=mode==='terminate'?'Permanently removes this group, its admins and users, wallets, balances, transactions, invitations and address settings. Members lose access immediately. This cannot be undone.':preview.canDelete?'Remove this empty group and its settings, invitations and activity. This cannot be undone.':'This group still has members. Move them first, or use Terminate to remove the group and everyone in it.';$('#remove-group-summary').innerHTML='<div class="removal-counts">'+Object.entries(preview.counts).map(([key,value])=>'<div><strong>'+value+'</strong>'+esc({admins:'Admins',users:'Users',wallets:'Wallets',transactions:'Transactions',pending:'Pending credits',invitations:'Invitations',addresses:'Address settings',activity:'Activity records'}[key])+'</div>').join('')+'</div>';$('#remove-group-name').placeholder=preview.group.name;updateGroupRemovalButton();}catch(e){$('#remove-group-description').textContent='Could not load group details.';$('#remove-group-error').textContent=e.message;}
+}
+function updateGroupRemovalButton(){const r=groupRemoval;$('#remove-group-submit').disabled=!r||(r.mode==='delete'?!r.canDelete:$('#remove-group-name').value!==r.group.name);}
+$('#remove-group-name').oninput=updateGroupRemovalButton;
+$('#remove-group-cancel').onclick=()=>$('#remove-group-dialog').close();
+$('#remove-group-dialog').addEventListener('close',()=>{if(!$('#remove-group-dialog').open){groupRemoval=null;removalPreviewRequest++;}});
+$('#remove-group-form').onsubmit=async e=>{e.preventDefault();const r=groupRemoval;if(!r||$('#remove-group-submit').disabled)return;$('#remove-group-submit').disabled=true;$('#remove-group-cancel').disabled=true;try{await api('groups/remove',{groupId:r.group.id,mode:r.mode,revision:r.revision,confirmName:r.mode==='terminate'?$('#remove-group-name').value:r.group.name});$('#remove-group-dialog').close();activeGroup=null;view='groups';await start();message(r.group.name+(r.mode==='terminate'?' and its members were permanently removed.':' was deleted.'));}catch(e){$('#remove-group-error').textContent=e.message;}finally{$('#remove-group-cancel').disabled=false;}};
+
+function loadSenderDefault(){
+ $('#sender-save').disabled=false;
+ const saved=(data.senderDefaults||[]).find(d=>d.group_id===adjustment.groupId&&d.asset===adjustment.asset);
+ $('#credit-sender').value=saved?.address||'';
+ $('#sender-hint').textContent=saved?'Saved sender for '+groupName(adjustment.groupId)+' · '+assetName(adjustment.asset)+'. You can change it for this transaction.':'Save a sender for this group and asset to reuse it automatically.';
+ $('#sender-clear').disabled=!saved;
+}
+$('#sender-random').onclick=async()=>{
+ const context={...adjustment},button=$('#sender-random');button.disabled=true;
+ try{
+  const result=await api('sender-generate',{groupId:context.groupId,asset:context.asset});
+  if(adjustment.requestKey!==context.requestKey||!$('#credit-dialog').open)return;
+  $('#credit-sender').value=result.address;$('#credit-error').textContent='';
+  $('#sender-hint').textContent='Random sender generated. Save as default to reuse it, or apply it only to this transaction.';
+ }catch(e){if(adjustment.requestKey===context.requestKey)$('#credit-error').textContent=e.message;}
+ finally{button.disabled=false;}
+};
+async function saveSenderDefault(clear){
+ const address=clear?'':$('#credit-sender').value.trim();
+ if(!clear&&!address){$('#credit-error').textContent='Enter or generate a sender address first.';return;}
+ const context={...adjustment};$('#sender-save').disabled=true;$('#sender-clear').disabled=true;
+ try{
+  const result=await api('sender-defaults',{groupId:context.groupId,asset:context.asset,address});
+  data.senderDefaults=(data.senderDefaults||[]).filter(d=>d.group_id!==context.groupId||d.asset!==context.asset);
+  if(result.address)data.senderDefaults.push(result);
+  if(adjustment.requestKey!==context.requestKey)return;
+  $('#credit-error').textContent='';loadSenderDefault();$('#sender-hint').textContent=clear?'Default cleared. Future adjustments start with an empty sender.':'Default saved for '+groupName(context.groupId)+' · '+assetName(context.asset)+'.';
+ }catch(e){if(adjustment.requestKey===context.requestKey)$('#credit-error').textContent=e.message;}
+ finally{if(adjustment.requestKey===context.requestKey){$('#sender-save').disabled=false;$('#sender-clear').disabled=!(data.senderDefaults||[]).some(d=>d.group_id===context.groupId&&d.asset===context.asset);}}
+}
+$('#sender-save').onclick=()=>saveSenderDefault(false);
+$('#sender-clear').onclick=()=>saveSenderDefault(true);
+
+let editingUserId=null;
+function openUserDetails(id){
+ const user=data.users.find(u=>u.id===id);if(!user)return;editingUserId=id;
+ $('#user-first').value=user.first_name||'';$('#user-last').value=user.last_name||'';$('#user-email').value=user.contact_email||'';$('#user-phone').value=user.phone||'';
+ $('#user-details-wallet').textContent=user.wallet_id||user.name;$('#user-details-error').textContent='';$('#user-details-save').disabled=false;$('#user-details-dialog').showModal();
+}
+$('#user-details-cancel').onclick=()=>$('#user-details-dialog').close();
+$('#user-details-form').onsubmit=async e=>{
+ e.preventDefault();const id=editingUserId;$('#user-details-save').disabled=true;$('#user-details-error').textContent='';
+ try{await api('users/details',{userId:id,firstName:$('#user-first').value,lastName:$('#user-last').value,email:$('#user-email').value,phone:$('#user-phone').value});$('#user-details-dialog').close();await start();message('User details saved.');}
+ catch(e){$('#user-details-error').textContent=e.message;}finally{$('#user-details-save').disabled=false;}
+};
+
+// Input-copy controls read the current value, including unsaved edits.
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-copy-input]');if(!button)return;
+ e.preventDefault();e.stopPropagation();const value=document.getElementById(button.dataset.copyInput)?.value.trim();
+ if(!value){message('Enter or generate an address first.');return;}
+ try{await navigator.clipboard.writeText(value);message(button.dataset.copyLabel+' copied.');}catch{message(new Error('Could not copy. Please select and copy the value.'));}
+});
+
+function renderSendRequests(){const rows=data.ledger.filter(l=>l.to_address).sort((a,b)=>(b.status==='awaiting_review')-(a.status==='awaiting_review')||b.created_at-a.created_at);return panel('Send requests',table(['User','Requested','Amount','Recipient','Status','Review'],rows.map(l=>'<tr><td>'+esc(l.name)+'<small>'+esc(data.users.find(u=>u.id===l.user_id)?.wallet_id||'')+'</small></td><td>'+esc(date(l.created_at))+'</td><td>'+assetAmount(Math.abs(l.delta))+' '+esc(l.asset.toUpperCase())+'</td><td><span class="copyable-value"><span class="copyable-text">'+esc(l.to_address)+'</span>'+contactCopy(l.to_address,'Recipient address')+'</span><small>'+esc(l.id)+contactCopy(l.id,'Transaction ID')+'</small></td><td>'+esc(l.status==='awaiting_review'?'Awaiting approval':l.status==='declined'?'Declined':'Accepted')+'<small>'+esc(l.decline_reason||'')+'</small></td><td>'+(l.status==='awaiting_review'?'<button class="primary" data-review-send="'+esc(l.id)+'" data-decision="accept">Accept</button> <button class="secondary" data-review-send="'+esc(l.id)+'" data-decision="decline">Decline</button>':'Reviewed '+esc(date(l.reviewed_at)))+'</td></tr>')));}
+let reviewSendSelection;
+function openSendReview(id,decision){const entry=data.ledger.find(l=>l.id===id);if(!entry)return;reviewSendSelection={id,decision};$('#send-review-title').textContent=decision==='accept'?'Accept send request':'Decline send request';$('#send-review-summary').textContent=assetAmount(Math.abs(entry.delta))+' '+entry.asset.toUpperCase()+' → '+entry.to_address;$('#send-reason-label').hidden=decision!=='decline';$('#send-review-reason').value='';$('#send-review-error').textContent='';$('#send-review-dialog').showModal();}
+$('#send-review-cancel').onclick=()=>$('#send-review-dialog').close();
+$('#send-review-form').onsubmit=async e=>{e.preventDefault();$('#send-review-submit').disabled=true;try{await api('send-requests/review',{...reviewSendSelection,reason:$('#send-review-reason').value});$('#send-review-dialog').close();await start();message('Send request reviewed.');pollSendNotifications();}catch(e){$('#send-review-error').textContent=e.message;}finally{$('#send-review-submit').disabled=false;}};
+setInterval(()=>{if(data&&view==='requests'&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
+
+let sendNotificationOwner=null,seenSendRequests=new Set(),sendNotificationBusy=false;
+async function pollSendNotifications(){
+ if(!data||$('#workspace').hidden||sendNotificationBusy)return;
+ sendNotificationBusy=true;const owner=data.user.id;
+ try{const pending=await api('send-notifications');if(data?.user.id!==owner||$('#workspace').hidden)return;
+ const first=sendNotificationOwner!==owner;if(first){sendNotificationOwner=owner;seenSendRequests=new Set();}
+ const fresh=pending.filter(r=>!seenSendRequests.has(r.id));for(const r of pending)seenSendRequests.add(r.id);
+ const nav=document.querySelector('nav [data-view="requests"]');let badge=nav.querySelector('.request-count');if(!badge){badge=document.createElement('span');badge.className='request-count';nav.append(badge);}badge.textContent=pending.length;badge.hidden=!pending.length;nav.setAttribute('aria-label','Send requests, '+pending.length+' pending');
+ if(fresh.length){$('#send-notification-text').textContent=first?pending.length+' send request'+(pending.length===1?'':'s')+' awaiting review':fresh.length+' new send request'+(fresh.length===1?'':'s');$('#send-notification').hidden=false;}
+ if(!pending.length)$('#send-notification').hidden=true;
+ }catch(e){/* Keep the last known count during temporary connection failures. */}finally{sendNotificationBusy=false;}
+}
+$('#send-notification-close').onclick=()=>$('#send-notification').hidden=true;
+$('#send-notification-open').onclick=()=>{$('#send-notification').hidden=true;view='requests';activeGroup=null;start().catch(message);};
+setInterval(pollSendNotifications,600000);
+
