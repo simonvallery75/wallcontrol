@@ -6,15 +6,64 @@ const assetAmount=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:8
 const dollars=v=>v===null||v===undefined?'—':Number(v).toLocaleString(undefined,{style:'currency',currency:'USD',maximumFractionDigits:2});
 const date=v=>new Date(v).toLocaleString();
 let mode='login',data,view='overview',adjustment,activeGroup=null,addressSelection={groupId:'',userId:'',asset:'eth'};
-async function api(route,body){const r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok)throw Error(value.error);return value;}
+async function api(route,body){const r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok){if(r.status===401||(r.status===403&&route.startsWith('dashboard')))clearDashboard();throw Object.assign(Error(value.error),{status:r.status});}if(body&&['groups','admins','users/details','users/status','points','addresses','claims/assign','groups/remove','sender-defaults','send-requests/review','exchange-requests/review'].includes(route))invalidateDashboard();if(route==='groups/remove')dashboardCache.clear();return value;}
 function authMode(next){mode=next;$('#name-label').hidden=mode!=='setup';$('#auth-title').textContent=mode==='setup'?'Create your owner account.':'Welcome back.';$('#auth-submit').textContent=mode==='setup'?'Create owner account':'Sign in';$('#auth-sub').textContent=mode==='setup'?'Set up the super admin who manages groups and admins.':'Sign in with your email and password.';}
 $('#auth-form').onsubmit=async e=>{e.preventDefault();$('#auth-error').textContent='';$('#auth-submit').disabled=true;try{await api(mode,{name:$('#name').value,email:$('#email').value,password:$('#password').value});$('#password').value='';await start();}catch(e){$('#auth-error').textContent=e.message;}finally{$('#auth-submit').disabled=false;}};
 let renderedKey='',userUi={query:'',filter:'all',open:[]},groupTab='Users';
-async function start(){const key=view+'|'+(activeGroup||'');if(key===renderedKey){userUi={query:$('#user-search')?.value||'',filter:$('#user-filter')?.value||'all',open:Array.from(document.querySelectorAll('[data-user-card][open]')).map(e=>e.dataset.userCard)};}else{userUi={query:'',filter:'all',open:[]};groupTab='Users';}renderedKey=key;data=await api('dashboard'+(activeGroup?'?groupId='+encodeURIComponent(activeGroup):''));$('#auth').hidden=true;$('#workspace').hidden=false;$('#current-name').textContent=data.user.name;$('#current-role').textContent=data.user.role==='superadmin'?'Super admin':'Group admin';$('#groups-nav').hidden=data.user.role!=='superadmin';$('#admins-nav').hidden=data.user.role!=='superadmin';$('#scope-label').textContent=activeGroup?'GROUP WORKSPACE':data.user.role==='superadmin'?'ALL GROUPS':data.groups[0]?.name||'YOUR GROUP';render();pollSendNotifications();}
-$('#logout').onclick=async()=>{await api('logout',{});location.href='/crm/';};
+// Session-only cache: nothing is persisted across sign-out or accounts.
+const dashboardCache=new Map(),dashboardFlights=new Map();
+let dashboardGeneration=0,navigationSerial=0;
+const dashboardTTL=600000;
+const coreFields={groups:['groups','users'],admins:['groups','users'],claims:['groups','users'],players:['groups','users','wallets','senderDefaults'],addresses:['groups','users','addressSettings']};
+const pageKey=(page=view,group=activeGroup)=>page+'|'+(group||'');
+function invalidateDashboard(){dashboardGeneration++;for(const entry of dashboardCache.values())entry.time=0;}
+function clearDashboard(){dashboardGeneration++;navigationSerial++;dashboardCache.clear();dashboardFlights.clear();data=null;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#workspace').hidden=true;$('#auth').hidden=false;}
+function cachedPage(page,group){
+ const exact=dashboardCache.get(pageKey(page,group));if(exact)return exact;
+ const needed=coreFields[page];if(!needed)return null;
+ for(const [key,entry]of [...dashboardCache].reverse())if(key.split('|')[1]===(group||'')&&needed.every(f=>entry.payload.loadedFields?.includes(f)))return entry;
+ return null;
+}
+function captureDirectory(){userUi={query:$('#user-search')?.value||'',filter:$('#user-filter')?.value||'all',open:Array.from(document.querySelectorAll('[data-user-card][open]')).map(e=>e.dataset.userCard)};}
+function editingPage(){return !!document.querySelector('dialog[open]')||document.activeElement?.matches('input,select,textarea');}
+function showDashboard(payload){
+ data=payload;$('#auth').hidden=true;$('#workspace').hidden=false;$('#current-name').textContent=data.user.name;$('#current-role').textContent=data.user.role==='superadmin'?'Super admin':'Group admin';$('#groups-nav').hidden=data.user.role!=='superadmin';$('#admins-nav').hidden=data.user.role!=='superadmin';$('#scope-label').textContent=activeGroup?'GROUP WORKSPACE':data.user.role==='superadmin'?'ALL GROUPS':data.groups[0]?.name||'YOUR GROUP';render();
+ if(data.pendingRequests)applyPendingNotifications(data.pendingRequests);else pollSendNotifications();
+}
+async function start(options={}){
+ const navigation=options.navigation===true,page=view,group=activeGroup,key=pageKey(page,group),serial=++navigationSerial;
+ if(key===renderedKey)captureDirectory();else{userUi={query:'',filter:'all',open:[]};groupTab='Users';}renderedKey=key;
+ const cached=cachedPage(page,group);
+ if(navigation&&cached)showDashboard(cached.payload);
+ if(navigation&&cached&&Date.now()-cached.time<dashboardTTL)return;
+ if(!cached&&navigation&&data){$('#page-title').textContent=({players:'Users',groups:'Groups',admins:'Admins',claims:'Claim users',addresses:'Address settings',requests:'Send & Exchange requests',activity:'Activity log',group:'Group',overview:'Overview'})[page];document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===page));$('#view').innerHTML='<div class="crm-loading" role="status">Loading…</div>';}
+ const generation=dashboardGeneration,flightKey=key+'|'+generation;
+ let task=dashboardFlights.get(flightKey);
+ if(!task){task=api('dashboard?view='+encodeURIComponent(page)+(group?'&groupId='+encodeURIComponent(group):''));dashboardFlights.set(flightKey,task);task.finally(()=>dashboardFlights.delete(flightKey)).catch(()=>{});}
+ const refresh=async()=>{try{const payload=await task;if(generation!==dashboardGeneration)return;dashboardCache.set(key,{payload,time:Date.now()});if(serial!==navigationSerial||pageKey()!==key)return;
+   if(navigation&&cached&&editingPage())return;
+   if(key===renderedKey)captureDirectory();showDashboard(payload);
+ }catch(e){if(serial===navigationSerial&&e.status!==401)message(cached?new Error('Could not refresh. Showing the last loaded data.'):e);if(!cached)throw e;}};
+ // Cached navigation completes immediately; updates never hold up the click.
+ if(navigation&&cached){refresh().catch(()=>{});return;}await refresh();
+}
+function patchUserDetails(user){
+ const payloads=new Set([data,...[...dashboardCache.values()].map(c=>c.payload)]);
+ for(const payload of payloads){if(!payload)continue;for(const u of payload.users)if(u.id===user.id)Object.assign(u,user);for(const w of payload.wallets)if(w.user_id===user.id)w.name=user.name;}
+ const card=document.querySelector('[data-user-card="'+user.id+'"]');
+ if(card){const open=card.open,hidden=card.hidden,template=document.createElement('template');template.innerHTML=renderUserDirectory([data.users.find(u=>u.id===user.id)]);const next=template.content.querySelector('[data-user-card]');next.open=open;next.hidden=hidden;card.replaceWith(next);wireCommonActions();$('#user-search')?.dispatchEvent(new Event('input'));}
+}
+function patchReviewedRequest(updated){
+ for(const payload of new Set([data,...[...dashboardCache.values()].map(c=>c.payload)])){if(!payload)continue;const row=payload.ledger.find(l=>l.id===updated.id);if(row)Object.assign(row,updated);if(payload.pendingRequests)payload.pendingRequests=payload.pendingRequests.filter(r=>r.id!==updated.id);}
+ const row=document.querySelector('[data-request-row="'+updated.id+'"]');
+ if(row&&view==='requests'){const template=document.createElement('template');template.innerHTML=renderSendRequests();const next=template.content.querySelector('[data-request-row="'+updated.id+'"]');if(next){row.replaceWith(next);wireCommonActions();}}
+ if(data.pendingRequests)applyPendingNotifications(data.pendingRequests);
+}
+
+$('#logout').onclick=async()=>{await api('logout',{});clearDashboard();location.href='/crm/';};
 $('#refresh').onclick=()=>start().catch(message);
 let messageTimer;function message(e){$('#message').textContent=e.message||e;$('#message').classList.toggle('is-error',e instanceof Error);clearTimeout(messageTimer);messageTimer=setTimeout(()=>{$('#message').textContent='';},6500);}
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;activeGroup=null;$('#message').textContent='';start().catch(message);});
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;activeGroup=null;$('#message').textContent='';start({navigation:true}).catch(message);});
 const assetName=id=>data.assets?.find(a=>a.id===id)?.name||id.toUpperCase();
 const groupName=id=>data.groups.find(g=>g.id===id)?.name||'Unassigned';
 const empty=t=>`<div class="empty">${esc(t)}</div>`;
@@ -36,10 +85,13 @@ function render(){document.querySelectorAll('[data-view]').forEach(b=>b.classLis
  $('#group-addresses')?.addEventListener('click',()=>{addressSelection.groupId=activeGroup;view='addresses';render();});
  wireAddressSettings();
  wireClaims();
- document.querySelectorAll('[data-open-group]').forEach(b=>b.onclick=async()=>{try{activeGroup=b.dataset.openGroup;view='group';await start();window.scrollTo(0,0);}catch(e){activeGroup=null;view='groups';message(e);}});
- $('#back-groups')?.addEventListener('click',()=>{activeGroup=null;view='groups';start().catch(message);});
+ document.querySelectorAll('[data-open-group]').forEach(b=>b.onclick=async()=>{try{activeGroup=b.dataset.openGroup;view='group';await start({navigation:true});window.scrollTo(0,0);}catch(e){activeGroup=null;view='groups';message(e);}});
+ $('#back-groups')?.addEventListener('click',()=>{activeGroup=null;view='groups';start({navigation:true}).catch(message);});
  $('#group-form')?.addEventListener('submit',async e=>{e.preventDefault();try{await api('groups',Object.fromEntries(new FormData(e.target)));await start();message('Group created. Open Add admin to give someone access.');}catch(e){message(e);}});
  $('#admin-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,button=form.querySelector('button');button.disabled=true;$('#admin-error').textContent='';try{await api('admins',Object.fromEntries(new FormData(form)));form.reset();await start();message('Admin created. They can sign in with the email and password you assigned.');}catch(e){$('#admin-error').textContent=e.message;}finally{button.disabled=false;}});
+ wireCommonActions();
+}
+function wireCommonActions(){
  document.querySelectorAll('[data-copy-contact]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(b.dataset.copyContact);message(b.dataset.copyLabel+' copied.');}catch{message(new Error('Could not copy. Please select and copy the value.'));}});
  document.querySelectorAll('[data-copy-wallet-id]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(b.dataset.copyWalletId);message('Wallet ID copied.');}catch{message(new Error('Could not copy. Please select and copy the Wallet ID.'));}});
  document.querySelectorAll('[data-review-send]').forEach(b=>b.onclick=()=>openSendReview(b.dataset.reviewSend,b.dataset.decision));
@@ -106,7 +158,7 @@ const userBadge=u=>'<span class="user-avatar">'+esc((u.name||'W').slice(0,1).toU
 const userState=u=>u.disabled?'Suspended':u.recovery_confirmed?(u.group_id?'Active':'Unassigned'):'Setup pending';
 const statePill=u=>'<span class="pill '+(u.disabled?'warning':!u.group_id?'neutral':'success')+'">'+userState(u)+'</span>';
 function renderOverview(players){
- const pending=data.ledger.filter(l=>l.status==='pending').length;
+ const pending=data.pendingCredits??data.ledger.filter(l=>l.status==='pending').length;
  const metrics=[['Total users',players.length,'players','Across your workspace'],['Active wallets',data.wallets.length,'addresses','Assets managed here'],['Groups',data.groups.length,'groups','Independent workspaces'],[data.user.role==='superadmin'?'Unassigned users':'Processing transfers',data.user.role==='superadmin'?players.filter(u=>!u.group_id).length:pending,'claims',data.user.role==='superadmin'?'Ready to find a home':'Scheduled to complete']];
  return '<div class="welcome-banner"><div><span class="eyebrow">YOUR CONTROL CENTER</span><h2>Everything in its place.</h2><p>Manage your users, wallets and groups from one workspace.</p></div><button class="primary" data-go="claims">'+uiIcon('claims')+'Claim a user</button></div><div class="stats">'+metrics.map(([label,value,icon,caption])=>'<div class="stat"><div class="stat-label">'+label+uiIcon(icon)+'</div><strong>'+value+'</strong><small>'+caption+'</small></div>').join('')+'</div><div class="dashboard-grid">'+
  panel('Recent users <button class="text-button" data-go="players">View all →</button>',players.length?'<div class="recent-users">'+players.slice(0,5).map(u=>'<button class="recent-user" data-open-user="'+esc(u.id)+'">'+userBadge(u)+'<span><strong>'+esc(userDisplayName(u))+'</strong><small>'+esc(u.wallet_id||u.email)+'</small></span>'+statePill(u)+'</button>').join('')+'</div>':empty('Your first user starts here. Claim a Wallet ID to add them.'))+
@@ -117,14 +169,14 @@ function renderUserDirectory(players){return '<section class="panel user-directo
  const wallets=data.wallets.filter(w=>w.user_id===u.id);
  return '<details class="user-card" data-user-card="'+esc(u.id)+'" data-search="'+esc((u.name+' '+(u.wallet_id||'')+' '+(u.contact_email||u.email||'')+' '+(u.phone||'')).toLowerCase())+'" data-state="'+userState(u)+'"><summary>'+userBadge(u)+'<span class="user-label"><strong>'+esc(userDisplayName(u))+'</strong><small class="user-wallet-id"><span>Wallet ID: '+esc(u.wallet_id||'Not assigned')+'</span>'+ (u.wallet_id?'<button type="button" class="wallet-id-copy" data-copy-wallet-id="'+esc(u.wallet_id)+'" title="Copy Wallet ID" aria-label="Copy Wallet ID '+esc(u.wallet_id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg></button>':'')+'</small><span class="user-contact"><span class="contact-label">Email</span> '+esc(u.contact_email||'Not provided')+contactCopy(u.contact_email,'Email')+'</span><span class="user-contact"><span class="contact-label">Phone</span> '+esc(u.phone||'Not provided')+contactCopy(u.phone,'Phone')+'</span></span><span class="user-group">'+esc(groupName(u.group_id))+'</span>'+statePill(u)+'<span class="wallet-count">'+wallets.length+' wallets</span>'+(u.group_id?'<button type="button" class="secondary user-row-edit" data-edit-user="'+esc(u.id)+'" aria-label="Edit '+esc(userDisplayName(u))+'">Edit</button>':'')+'<span class="chevron">⌄</span></summary><div class="user-detail"><div class="detail-heading"><span>WALLETS & BALANCES</span>'+ (u.group_id?'<button class="text-button" data-edit-user="'+esc(u.id)+'">Edit user details</button>':'') +'<button class="text-button" data-status="'+esc(u.id)+'" data-disabled="'+!u.disabled+'">'+(u.disabled?'Enable user':'Suspend user')+'</button></div>'+ (wallets.length?wallets.map(w=>'<div class="wallet-row"><span class="asset-token '+esc(w.asset)+'">'+esc(w.asset.toUpperCase().slice(0,1))+'</span><div class="wallet-description"><strong>'+esc(assetName(w.asset))+'</strong><small>'+esc(w.asset.toUpperCase())+'</small></div><div class="wallet-amount">'+assetAmount(w.balance)+' <small>'+esc(w.asset.toUpperCase())+'</small></div><button class="primary" data-credit="'+esc(w.id)+'" '+(!u.group_id?'disabled title="Assign this user to a group first"':'')+'>Adjust balance</button><details class="wallet-address"><summary>Address</summary><span>'+esc(w.address)+contactCopy(w.address,'Wallet address')+'</span></details></div>').join(''):empty('No wallets yet. The user can create one in the app.'))+'</div></details>';
  }).join('')+'</div><div id="users-empty" class="empty" '+(players.length?'hidden':'')+'>No users found. Try another search or claim a wallet.</div></section>';}
-function goWorkspace(next){view=next;activeGroup=null;$('#message').textContent='';start().catch(message);}
+function goWorkspace(next){view=next;activeGroup=null;$('#message').textContent='';start({navigation:true}).catch(message);}
 function enhanceWorkspace(){
  const descriptions={overview:'A clear picture of your workspace.',players:'Find a user, open their wallets, and manage balances.',claims:'Connect a wallet to a group with its complete Wallet ID.',groups:'Manage your groups and the people who run them.',admins:'Create an admin with an email and password. They can sign in immediately.',addresses:'Choose default addresses and individual overrides.',activity:'A record of balance changes and account activity.',group:'Manage this group’s users, admins and activity.'};
  $('#page-description').textContent=descriptions[view]||'';
  document.querySelectorAll('nav [data-view]').forEach(b=>{if(!b.querySelector('svg'))b.innerHTML=uiIcon(b.dataset.view)+'<span>'+b.textContent+'</span>';});
  $('#page-action').hidden=view==='claims';$('#page-action').textContent=view==='groups'?'+ New group':'+ Claim user';$('#page-action').onclick=()=>{if(view==='groups'){const d=$('#group-form').closest('details');d.open=true;d.scrollIntoView({behavior:'smooth',block:'center'});$('#group-form input').focus();}else goWorkspace('claims');};
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>goWorkspace(b.dataset.go));
- document.querySelectorAll('[data-open-user]').forEach(b=>b.onclick=async()=>{view='players';activeGroup=null;await start();const card=document.querySelector('[data-user-card="'+b.dataset.openUser+'"]');if(card){card.open=true;card.scrollIntoView({behavior:'smooth',block:'center'});}});
+ document.querySelectorAll('[data-open-user]').forEach(b=>b.onclick=async()=>{view='players';activeGroup=null;await start({navigation:true});const card=document.querySelector('[data-user-card="'+b.dataset.openUser+'"]');if(card){card.open=true;card.scrollIntoView({behavior:'smooth',block:'center'});}});
  if($('#user-search')){
   const filter=()=>{let count=0;document.querySelectorAll('[data-user-card]').forEach(card=>{const show=card.dataset.search.includes($('#user-search').value.trim().toLowerCase())&&($('#user-filter').value==='all'||card.dataset.state===$('#user-filter').value);card.hidden=!show;if(show)count++;});$('#user-count').textContent=count+' users';$('#users-empty').hidden=count>0;};
   $('#user-search').oninput=filter;$('#user-filter').onchange=filter;$('#user-search').value=userUi.query;$('#user-filter').value=userUi.filter;document.querySelectorAll('[data-user-card]').forEach(card=>{card.open=userUi.open.includes(card.dataset.userCard);});filter();
@@ -202,7 +254,7 @@ function openUserDetails(id){
 $('#user-details-cancel').onclick=()=>$('#user-details-dialog').close();
 $('#user-details-form').onsubmit=async e=>{
  e.preventDefault();const id=editingUserId;$('#user-details-save').disabled=true;$('#user-details-error').textContent='';
- try{await api('users/details',{userId:id,firstName:$('#user-first').value,lastName:$('#user-last').value,email:$('#user-email').value,phone:$('#user-phone').value});$('#user-details-dialog').close();await start();message('User details saved.');}
+ try{const result=await api('users/details',{userId:id,firstName:$('#user-first').value,lastName:$('#user-last').value,email:$('#user-email').value,phone:$('#user-phone').value});$('#user-details-dialog').close();if(result.user)patchUserDetails(result.user);else await start();message('User details saved.');}
  catch(e){$('#user-details-error').textContent=e.message;}finally{$('#user-details-save').disabled=false;}
 };
 
@@ -218,7 +270,7 @@ function renderSendRequests(){
  const rows=data.ledger.filter(l=>l.to_address||l.exchange?.side==='source').sort((a,b)=>(b.status==='awaiting_review')-(a.status==='awaiting_review')||b.created_at-a.created_at);
  return panel('Send & Exchange requests',table(['User','Requested','Type / amount','Details','Status','Review'],rows.map(l=>{
   const x=l.exchange,details=x?assetAmount(x.received)+' '+esc(x.toAsset.toUpperCase())+'<small>Commission: '+(l.status==='declined'?'0 — refunded':assetAmount(x.fee)+' '+esc(x.fromAsset.toUpperCase())+' (0.5%)')+'</small><small>Rate: 1 '+esc(x.fromAsset.toUpperCase())+' = '+assetAmount(x.rate)+' '+esc(x.toAsset.toUpperCase())+'</small>':'<span class="copyable-value"><span class="copyable-text">'+esc(l.to_address)+'</span>'+contactCopy(l.to_address,'Recipient address')+'</span>';
-  return '<tr><td>'+esc(l.name)+'<small>'+esc(data.users.find(u=>u.id===l.user_id)?.wallet_id||'')+'</small></td><td>'+esc(date(l.created_at))+'</td><td>'+(x?'Exchange':'Send')+'<small>'+assetAmount(Math.abs(l.delta))+' '+esc(l.asset.toUpperCase())+'</small></td><td>'+details+'<small>'+esc(l.id)+contactCopy(l.id,'Transaction ID')+'</small></td><td>'+esc(l.status==='awaiting_review'?'Awaiting approval':l.status==='declined'?'Declined':'Accepted')+'<small>'+esc(l.decline_reason||'')+'</small></td><td>'+(l.status==='awaiting_review'?'<button class="primary" data-review-send="'+esc(l.id)+'" data-decision="accept">Accept</button> <button class="secondary" data-review-send="'+esc(l.id)+'" data-decision="decline">Decline</button>':'Reviewed '+esc(date(l.reviewed_at)))+'</td></tr>';
+  return '<tr data-request-row="'+esc(l.id)+'"><td>'+esc(l.name)+'<small>'+esc(data.users.find(u=>u.id===l.user_id)?.wallet_id||'')+'</small></td><td>'+esc(date(l.created_at))+'</td><td>'+(x?'Exchange':'Send')+'<small>'+assetAmount(Math.abs(l.delta))+' '+esc(l.asset.toUpperCase())+'</small></td><td>'+details+'<small>'+esc(l.id)+contactCopy(l.id,'Transaction ID')+'</small></td><td>'+esc(l.status==='awaiting_review'?'Awaiting approval':l.status==='declined'?'Declined':'Accepted')+'<small>'+esc(l.decline_reason||'')+'</small></td><td>'+(l.status==='awaiting_review'?'<button class="primary" data-review-send="'+esc(l.id)+'" data-decision="accept">Accept</button> <button class="secondary" data-review-send="'+esc(l.id)+'" data-decision="decline">Decline</button>':'Reviewed '+esc(date(l.reviewed_at)))+'</td></tr>';
  })));
 }
 let reviewSendSelection;
@@ -230,7 +282,7 @@ function openSendReview(id,decision){
 }
 
 $('#send-review-cancel').onclick=()=>$('#send-review-dialog').close();
-$('#send-review-form').onsubmit=async e=>{e.preventDefault();$('#send-review-submit').disabled=true;try{await api(reviewSendSelection.exchange?'exchange-requests/review':'send-requests/review',{...reviewSendSelection,reason:$('#send-review-reason').value});$('#send-review-dialog').close();await start();message('Request reviewed.');pollSendNotifications();}catch(e){$('#send-review-error').textContent=e.message;}finally{$('#send-review-submit').disabled=false;}};
+$('#send-review-form').onsubmit=async e=>{e.preventDefault();$('#send-review-submit').disabled=true;try{const result=await api(reviewSendSelection.exchange?'exchange-requests/review':'send-requests/review',{...reviewSendSelection,reason:$('#send-review-reason').value});$('#send-review-dialog').close();patchReviewedRequest(result);message('Request reviewed.');}catch(e){$('#send-review-error').textContent=e.message;}finally{$('#send-review-submit').disabled=false;}};
 setInterval(()=>{if(data&&view==='requests'&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
 
 let sendNotificationOwner=null,seenSendRequests=new Set(),sendNotificationBusy=false;
@@ -238,14 +290,18 @@ async function pollSendNotifications(){
  if(!data||$('#workspace').hidden||sendNotificationBusy)return;
  sendNotificationBusy=true;const owner=data.user.id;
  try{const pending=await api('send-notifications');if(data?.user.id!==owner||$('#workspace').hidden)return;
+ applyPendingNotifications(pending);
+ }catch(e){/* Keep the last known count during temporary connection failures. */}finally{sendNotificationBusy=false;}
+}
+function applyPendingNotifications(pending){const owner=data?.user.id;if(!owner)return;
+ data.pendingRequests=pending;for(const entry of dashboardCache.values())entry.payload.pendingRequests=pending;
  const first=sendNotificationOwner!==owner;if(first){sendNotificationOwner=owner;seenSendRequests=new Set();}
  const fresh=pending.filter(r=>!seenSendRequests.has(r.id));for(const r of pending)seenSendRequests.add(r.id);
  const nav=document.querySelector('nav [data-view="requests"]');let badge=nav.querySelector('.request-count');if(!badge){badge=document.createElement('span');badge.className='request-count';nav.append(badge);}badge.textContent=pending.length;badge.hidden=!pending.length;nav.setAttribute('aria-label','Send & Exchange requests, '+pending.length+' pending');
  if(fresh.length){$('#send-notification-text').textContent=first?pending.length+' request'+(pending.length===1?'':'s')+' awaiting review':fresh.length+' new request'+(fresh.length===1?'':'s');$('#send-notification').hidden=false;}
  if(!pending.length)$('#send-notification').hidden=true;
- }catch(e){/* Keep the last known count during temporary connection failures. */}finally{sendNotificationBusy=false;}
 }
 $('#send-notification-close').onclick=()=>$('#send-notification').hidden=true;
-$('#send-notification-open').onclick=()=>{$('#send-notification').hidden=true;view='requests';activeGroup=null;start().catch(message);};
+$('#send-notification-open').onclick=()=>{$('#send-notification').hidden=true;view='requests';activeGroup=null;start({navigation:true}).catch(message);};
 setInterval(pollSendNotifications,600000);
 
