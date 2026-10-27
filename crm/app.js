@@ -2,9 +2,9 @@ function contactCopy(value,label){return value?'<button type="button" class="wal
 const userDisplayName=u=>(u.role==='player'&&!u.first_name&&!u.last_name&&/^Wallet [A-Z0-9]{6}$/i.test(u.name||''))?'Unnamed user':u.name;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const assetAmount=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:8});
-const dollars=v=>v===null||v===undefined?'—':Number(v).toLocaleString(undefined,{style:'currency',currency:'USD',maximumFractionDigits:2});
-const date=v=>new Date(v).toLocaleString();
+const assetAmount=v=>Number(v).toLocaleString(CrmLocale.locale,{maximumFractionDigits:8});
+const dollars=v=>v===null||v===undefined?'—':Number(v).toLocaleString(CrmLocale.locale,{style:'currency',currency:'USD',maximumFractionDigits:2});
+const date=v=>new Date(v).toLocaleString(CrmLocale.locale);
 let mode='login',data,view='overview',adjustment,activeGroup=null,addressSelection={groupId:'',userId:'',asset:'eth'};
 async function api(route,body){const r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok){if(r.status===401||(r.status===403&&route.startsWith('dashboard')))clearDashboard();throw Object.assign(Error(value.error),{status:r.status});}if(body&&['groups','admins','users/details','users/status','points','addresses','claims/assign','groups/remove','sender-defaults','send-requests/review','exchange-requests/review'].includes(route))invalidateDashboard();if(route==='groups/remove')dashboardCache.clear();return value;}
 function authMode(next){mode=next;$('#name-label').hidden=mode!=='setup';$('#auth-title').textContent=mode==='setup'?'Create your owner account.':'Welcome back.';$('#auth-submit').textContent=mode==='setup'?'Create owner account':'Sign in';$('#auth-sub').textContent=mode==='setup'?'Set up the super admin who manages groups and admins.':'Sign in with your email and password.';}
@@ -27,7 +27,7 @@ function cachedPage(page,group){
 function captureDirectory(){userUi={query:$('#user-search')?.value||'',filter:$('#user-filter')?.value||'all',open:Array.from(document.querySelectorAll('[data-user-card][open]')).map(e=>e.dataset.userCard)};}
 function editingPage(){return !!document.querySelector('dialog[open]')||document.activeElement?.matches('input,select,textarea');}
 function showDashboard(payload){
- data=payload;$('#auth').hidden=true;$('#workspace').hidden=false;$('#current-name').textContent=data.user.name;$('#current-role').textContent=data.user.role==='superadmin'?'Super admin':'Group admin';$('#groups-nav').hidden=data.user.role!=='superadmin';$('#admins-nav').hidden=data.user.role!=='superadmin';$('#scope-label').textContent=activeGroup?'GROUP WORKSPACE':data.user.role==='superadmin'?'ALL GROUPS':data.groups[0]?.name||'YOUR GROUP';render();
+ data=payload;$('#scope-label').toggleAttribute('data-no-translate',!activeGroup&&data.user.role!=='superadmin'&&!!data.groups[0]?.name);$('#auth').hidden=true;$('#workspace').hidden=false;$('#current-name').textContent=data.user.name;$('#current-role').textContent=data.user.role==='superadmin'?'Super admin':'Group admin';$('#groups-nav').hidden=data.user.role!=='superadmin';$('#admins-nav').hidden=data.user.role!=='superadmin';$('#scope-label').textContent=activeGroup?'GROUP WORKSPACE':data.user.role==='superadmin'?'ALL GROUPS':data.groups[0]?.name||'YOUR GROUP';render();
  if(data.pendingRequests)applyPendingNotifications(data.pendingRequests);else pollSendNotifications();
 }
 async function start(options={}){
@@ -79,6 +79,7 @@ function render(){document.querySelectorAll('[data-view]').forEach(b=>b.classLis
  if(view==='activity'||view==='group'){html+=panel('Transaction history',table(['When','Transaction ID','User','Admin','Change','After','Status','Sender address','USD at adjustment','Rate'],data.ledger.map(l=>`<tr><td>${esc(date(l.created_at))}</td><td><span class="copyable-value"><span class="copyable-text" title="${esc(l.id)}">${esc(l.id)}</span>${contactCopy(l.id,'Transaction ID')}</span></td><td>${esc(l.name)}<small>${esc(l.asset.toUpperCase())}</small></td><td>${esc(l.actor_name)}</td><td>${l.delta>0?'+':''}${assetAmount(l.delta)}</td><td>${l.status==='pending'?'—':assetAmount(l.balance_after)}</td><td>${l.status==='awaiting_review'?'Awaiting approval':l.status==='declined'?'Declined':l.status==='pending'?'Processing':'Completed'}</td><td><span class="copyable-value"><span class="copyable-text" title="${esc(l.from_address||'')}">${esc(l.from_address||'—')}</span>${contactCopy(l.from_address,'Sender address')}</span></td><td>${dollars(l.usd_value)}</td><td>${dollars(l.quote_price)}</td></tr>`)))+panel('Account activity',table(['When','Who','Action','Target','Group'],data.audit.map(a=>`<tr><td>${esc(date(a.created_at))}</td><td>${esc(a.actor_name||'System')}</td><td>${esc(a.action.replaceAll('.',' '))}</td><td>${esc(a.target_name||'—')}</td><td>${esc(groupName(a.group_id))}</td></tr>`)));}
  if(view==='addresses')html=renderAddressSettings();
  if(view==='claims')html=renderClaims();
+ $('#page-title').toggleAttribute('data-no-translate',view==='group');
  $('#view').innerHTML=html;
  enhanceWorkspace();
  enhanceGroupRemoval();
@@ -173,7 +174,7 @@ function goWorkspace(next){view=next;activeGroup=null;$('#message').textContent=
 function enhanceWorkspace(){
  const descriptions={overview:'A clear picture of your workspace.',players:'Find a user, open their wallets, and manage balances.',claims:'Connect a wallet to a group with its complete Wallet ID.',groups:'Manage your groups and the people who run them.',admins:'Create an admin with an email and password. They can sign in immediately.',addresses:'Choose default addresses and individual overrides.',activity:'A record of balance changes and account activity.',group:'Manage this group’s users, admins and activity.'};
  $('#page-description').textContent=descriptions[view]||'';
- document.querySelectorAll('nav [data-view]').forEach(b=>{if(!b.querySelector('svg'))b.innerHTML=uiIcon(b.dataset.view)+'<span>'+b.textContent+'</span>';});
+ document.querySelectorAll('nav [data-view]').forEach(b=>{if(!b.querySelector('svg'))b.innerHTML=uiIcon(b.dataset.view)+'<span>'+CrmLocale.original(b)+'</span>';});
  $('#page-action').hidden=view==='claims';$('#page-action').textContent=view==='groups'?'+ New group':'+ Claim user';$('#page-action').onclick=()=>{if(view==='groups'){const d=$('#group-form').closest('details');d.open=true;d.scrollIntoView({behavior:'smooth',block:'center'});$('#group-form input').focus();}else goWorkspace('claims');};
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>goWorkspace(b.dataset.go));
  document.querySelectorAll('[data-open-user]').forEach(b=>b.onclick=async()=>{view='players';activeGroup=null;await start({navigation:true});const card=document.querySelector('[data-user-card="'+b.dataset.openUser+'"]');if(card){card.open=true;card.scrollIntoView({behavior:'smooth',block:'center'});}});
@@ -185,12 +186,12 @@ function enhanceWorkspace(){
   for(const [formId,title,description] of [['group-form','New group','Create a separate workspace for your users.'],['admin-form','Add admin','Give an admin access to one group.']]){
    const form=$('#'+formId);if(!form)continue;const section=form.closest('.panel'),details=document.createElement('details');details.className='panel form-disclosure';const summary=document.createElement('summary');summary.innerHTML='<span><strong>'+title+'</strong><small>'+description+'</small></span><b>＋</b>';details.append(summary);section.querySelector('.panel-head')?.remove();while(section.firstChild)details.append(section.firstChild);section.replaceWith(details);
   }
-  const panels=Array.from($('#view').children),groupPanel=panels.find(p=>p.querySelector('.panel-head h2')?.textContent==='Groups');
+  const panels=Array.from($('#view').children),groupPanel=panels.find(p=>CrmLocale.original(p.querySelector('.panel-head h2'))==='Groups');
   if(groupPanel){groupPanel.querySelector('.table-wrap')?.remove();groupPanel.querySelector('.empty')?.remove();const grid=document.createElement('div');grid.className='group-grid';grid.innerHTML=data.groups.map(g=>'<button class="group-card" data-open-group="'+esc(g.id)+'"><span class="group-card-icon">'+uiIcon('groups')+'</span><strong>'+esc(g.name)+'</strong><small>'+data.users.filter(u=>u.group_id===g.id&&u.role==='player').length+' users · '+data.users.filter(u=>u.group_id===g.id&&u.role==='admin').length+' admins</small><span class="group-open">Open workspace →</span></button>').join('')||'<p class="empty">Create your first group to get started.</p>';groupPanel.append(grid);$('#view').prepend(groupPanel);}
  }
  if(view==='group'){
   const sections=Array.from($('#view').children).filter(e=>e.classList.contains('panel'));const tabs=document.createElement('div');tabs.className='group-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Group sections');
-  const names=['Users','Admins','Activity'];names.forEach((name,index)=>{const button=document.createElement('button');button.textContent=name;button.setAttribute('role','tab');const activate=()=>{groupTab=name;tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b===button)));sections.forEach(section=>{const title=section.querySelector('h2')?.textContent||'';section.hidden=name==='Users'?!section.classList.contains('user-directory'):name==='Admins'?title!=='Group admins':!['Transaction history','Account activity'].includes(title);});};button.onclick=activate;tabs.append(button);});$('#view').insertBefore(tabs,sections[0]);Array.from(tabs.children).find(b=>b.textContent===groupTab)?.click();
+  const names=['Users','Admins','Activity'];names.forEach((name,index)=>{const button=document.createElement('button');button.textContent=name;button.dataset.tab=name;button.setAttribute('role','tab');const activate=()=>{groupTab=name;tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b===button)));sections.forEach(section=>{const title=CrmLocale.original(section.querySelector('h2'));section.hidden=name==='Users'?!section.classList.contains('user-directory'):name==='Admins'?title!=='Group admins':!['Transaction history','Account activity'].includes(title);});};button.onclick=activate;tabs.append(button);});$('#view').insertBefore(tabs,sections[0]);Array.from(tabs.children).find(b=>b.dataset.tab===groupTab)?.click();
  }
 }
 
