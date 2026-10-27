@@ -1,5 +1,35 @@
 window.CrmLocale=(()=>{
- const rows=`Language|Sprache
+ const rows=`Workspace|Arbeitsbereich
+Management|Verwaltung
+Main navigation|Hauptnavigation
+Open navigation|Navigation öffnen
+Close navigation|Navigation schließen
+Find a user|Benutzer suchen
+Clear search|Suche löschen
+Expand all|Alle aufklappen
+Collapse all|Alle zuklappen
+Manage group|Gruppe verwalten
+Requests|Anfragen
+Needs attention|Handlungsbedarf
+Review requests|Anfragen prüfen
+No requests waiting|Keine offenen Anfragen
+Claim a user →|Benutzer zuordnen →
+Refreshing…|Wird aktualisiert…
+Wallet created|Wallet erstellt
+Account created|Konto erstellt
+Device connected|Gerät verbunden
+Exchange requested|Tausch angefragt
+Exchange accepted|Tausch angenommen
+Exchange declined|Tausch abgelehnt
+Send requested|Sendung angefragt
+Send accepted|Sendung angenommen
+Send declined|Sendung abgelehnt
+Group created|Gruppe erstellt
+Admin created|Administrator erstellt
+User updated|Benutzer aktualisiert
+User details updated|Benutzerdaten aktualisiert
+Balance adjusted|Guthaben angepasst
+Language|Sprache
 Wallet Control — Admin CRM|Wallet Control — Verwaltungs-CRM
 YOUR WORKSPACE, SIMPLIFIED|IHR ARBEITSBEREICH, VEREINFACHT
 Welcome back.|Willkommen zurück.
@@ -264,7 +294,7 @@ Wallet ID/email or password is incorrect|Wallet-ID/E-Mail oder Passwort ist fals
  const protectedNodes='script,style,svg,input,textarea,code,[data-no-translate],#current-name,#user-details-wallet,.user-avatar,.user-label>strong,.user-group,.recent-user strong,.recent-user small,.group-card>strong,[data-open-group]:not(.group-card),.copyable-text,.wallet-description,.wallet-address>span,[data-request-row] td:nth-child(5) small';
  const protectedColumns=new Set(['User','Admin','Who','Target','Group','Email','Wallet ID','Transaction ID','Asset','Address','Sender address']);
  function original(element){if(!element)return '';const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);let node,result='';while(node=walker.nextNode()){const prior=texts.get(node);result+=prior&&prior.last===node.nodeValue?prior.source:node.nodeValue;}return result;}
- function t(value){if(language!=='de')return value;if(dictionary.has(value))return dictionary.get(value);const patterns=[[/^(\d+) wallets$/, '$1 Wallets'],[/^(\d+) users$/, '$1 Benutzer'],[/^(\d+) users · (\d+) admins$/, '$1 Benutzer · $2 Administratoren'],[/^Wallet ID: (.+)$/, 'Wallet-ID: $1'],[/^Currently assigned to (.+)$/, 'Aktuell zugeordnet: $1'],[/^Using group default: (.+)$/, 'Verwendeter Gruppenstandard: $1'],[/^(.+) copied\.$/, '$1 kopiert.'],[/^Commission: (.+)$/, 'Provision: $1'],[/^Rate: (.+)$/, 'Kurs: $1'],[/^Reviewed (.+)$/, 'Geprüft: $1'],[/^Copy Wallet ID (.+)$/, 'Wallet-ID $1 kopieren'],[/^Edit (.+)$/, '$1 bearbeiten'],[/^(\d+) requests? awaiting review$/, '$1 Anfragen zur Prüfung'],[/^(\d+) new requests?$/, '$1 neue Anfragen'],[/^Send & Exchange requests, (\d+) pending$/, 'Sende- und Tauschanfragen, $1 ausstehend']];for(const [pattern,replace]of patterns)if(pattern.test(value))return value.replace(pattern,replace);return value;}
+ function t(value){if(language!=='de')return value;if(dictionary.has(value))return dictionary.get(value);const patterns=[[/^(\d+) pending requests$/, '$1 offene Anfragen'],[/^(\d+) unassigned users$/, '$1 nicht zugeordnete Benutzer'],[/^(\d+) wallets$/, '$1 Wallets'],[/^(\d+) users$/, '$1 Benutzer'],[/^(\d+) users · (\d+) admins$/, '$1 Benutzer · $2 Administratoren'],[/^Wallet ID: (.+)$/, 'Wallet-ID: $1'],[/^Currently assigned to (.+)$/, 'Aktuell zugeordnet: $1'],[/^Using group default: (.+)$/, 'Verwendeter Gruppenstandard: $1'],[/^(.+) copied\.$/, '$1 kopiert.'],[/^Commission: (.+)$/, 'Provision: $1'],[/^Rate: (.+)$/, 'Kurs: $1'],[/^Reviewed (.+)$/, 'Geprüft: $1'],[/^Copy Wallet ID (.+)$/, 'Wallet-ID $1 kopieren'],[/^Edit (.+)$/, '$1 bearbeiten'],[/^(\d+) requests? awaiting review$/, '$1 Anfragen zur Prüfung'],[/^(\d+) new requests?$/, '$1 neue Anfragen'],[/^Send & Exchange requests, (\d+) pending$/, 'Sende- und Tauschanfragen, $1 ausstehend']];for(const [pattern,replace]of patterns)if(pattern.test(value))return value.replace(pattern,replace);return value;}
  function protectedText(node){const el=node.parentElement;if(!el||el.closest(protectedNodes))return true;if(el.closest('option')&&el.closest('select')?.id!=='user-filter')return true;const td=el.closest('td');if(td){const heading=td.closest('table')?.querySelectorAll('thead th')[td.cellIndex];if(protectedColumns.has(original(heading)))return true;}return false;}
  function translate(){document.documentElement.lang=language;document.title=t('Wallet Control — Admin CRM');document.querySelectorAll('[data-crm-language]').forEach(select=>{select.value=language;select.onchange=()=>set(select.value);});const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(protectedText(node)||!node.nodeValue.trim())continue;const current=node.nodeValue,prior=texts.get(node),source=prior&&prior.last===current?prior.source:current;const match=source.match(/^(\s*)([\s\S]*?)(\s*)$/),next=match[1]+t(match[2])+match[3];texts.set(node,{source,last:next});if(next!==current)node.nodeValue=next;}
   for(const el of document.querySelectorAll('[placeholder],[title],[aria-label]')){if(el.closest('[data-no-translate],svg')||el.id==='remove-group-name')continue;let saved=attributes.get(el);if(!saved){saved=new Map();attributes.set(el,saved);}for(const attr of ['placeholder','title','aria-label']){if(!el.hasAttribute(attr))continue;const current=el.getAttribute(attr),prior=saved.get(attr),source=prior&&prior.last===current?prior.source:current,next=t(source);saved.set(attr,{source,last:next});if(current!==next)el.setAttribute(attr,next);}}
