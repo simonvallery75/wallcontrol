@@ -1,9 +1,10 @@
 window.CrmLocale=(()=>{
- const rows=`Support|Support
+ const rows=`Support Assistant|Support-Assistent
+Support|Support
 Close support|Support schließen
 HERE TO HELP|WIR HELFEN IHNEN
 Your support|Ihr Support
-Your assigned support admin|Ihr zugewiesener Support-Admin
+Your support specialist|Ihr Support-Spezialist
 Support will be available once an agent is assigned.|Support ist verfügbar, sobald ein Admin zugewiesen wurde.
 Write a message…|Nachricht schreiben…
 Message|Nachricht

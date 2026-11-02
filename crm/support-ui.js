@@ -48,7 +48,7 @@
   if(state.selected)state.drafts.set(state.selected,$('#support-message').value);
   state.version++;state.selected=uid;state.rows=[];state.read=0;state.more=false;state.messageKey='';state.fetching=false;state.sending=false;$('#support-message').disabled=false;state.request=null;$('.support-messages').replaceChildren();$('.support-older').hidden=true;$('.support-retry').hidden=true;$('.support-new').hidden=true;$('.support-compose').hidden=true;dialog.classList.add('support-show-thread');status('');empty('Loading messages…');
   $('#support-message').value=state.drafts.get(uid)||'';updateCount();renderList();
-  const t=state.overview?.threads?.find(t=>t.userId===uid);$('.support-person-name').textContent=crm?(t?.name||t?.walletId||''):state.overview?.agent?.name||tr('Your support');$('.support-person-detail').textContent=crm?(t?.walletId||''):tr('Your assigned support admin');
+  const t=state.overview?.threads?.find(t=>t.userId===uid);$('.support-person-name').textContent=crm?(t?.name||t?.walletId||''):tr('Support Assistant');$('.support-person-detail').textContent=crm?(t?.walletId||''):tr('Your support specialist');
   if(crm&&t&&!t.assigned){empty('This user needs a support admin.');const b=document.createElement('button');b.type='button';b.className='support-assign';b.textContent=tr('Assign to me');$('.support-empty').append(document.createElement('br'),b);b.onclick=async()=>{b.disabled=true;const gen=state.version;try{await api('support/assign',{userId:uid});if(gen!==state.version)return;await overview();await select(uid);}catch(e){if(gen===state.version){status(e.message,true);b.disabled=false;}}};return;}
   await load(false,true);
  }
