@@ -1,5 +1,9 @@
 window.CrmLocale=(()=>{
- const rows=`Support Assistant|Support-Assistent
+ const rows=`Support email|Support-E-Mail
+Shown only to users assigned to you. Leave empty to hide.|Wird nur Ihren zugewiesenen Benutzern angezeigt. Zum Ausblenden leer lassen.
+Save email|E-Mail speichern
+Support email saved.|Support-E-Mail gespeichert.
+Support Assistant|Support-Assistent
 Support|Support
 Close support|Support schließen
 HERE TO HELP|WIR HELFEN IHNEN
