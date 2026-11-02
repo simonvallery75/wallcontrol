@@ -1,0 +1,94 @@
+// Shared support UI for the web wallet and CRM. Session-only state; no message caching.
+(()=>{
+ const crm=!!document.querySelector('#workspace'),host=document.querySelector(crm?'#workspace':'.app');
+ if(!host)return;
+ const tr=s=>crm?(window.CrmLocale?.t(s)||s):(window.ExodusLocale?.t(s)||s);
+ const icon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-4 3V12a10 10 0 1 1 19-.5Z" transform="translate(2 -1) scale(.9)"/><path d="M8 9h8M8 13h5"/></svg>';
+ const entry=document.createElement('button');entry.type='button';entry.className=crm?'support-entry nav-link':'support-entry side-link';entry.dataset.supportOpen='';entry.innerHTML=icon+'<span>Support</span><b class="support-badge" hidden></b>';
+ if(crm)document.querySelector('#crm-sidebar [data-view="requests"]').after(entry);else document.querySelector('.sidebar').append(entry);
+ if(!crm){const b=document.createElement('button');b.type='button';b.className='icon-button support-entry support-mobile-entry';b.dataset.supportOpen='';b.setAttribute('aria-label','Support');b.innerHTML=icon+'<b class="support-badge" hidden></b>';document.querySelector('.app main header').append(b);}
+ const dialog=document.createElement('dialog');dialog.className='support-dialog '+(crm?'support-crm':'support-wallet');dialog.setAttribute('aria-labelledby','support-heading');
+ dialog.innerHTML=`<div class="support-shell"><header class="support-top"><div><span class="support-eyebrow">${crm?'WORKSPACE':'HERE TO HELP'}</span><h2 id="support-heading">Support</h2></div><button type="button" class="support-close" aria-label="Close support">×</button></header><div class="support-content"><aside class="support-inbox" ${crm?'':'hidden'}><label class="support-search-label">Find a conversation<input type="search" class="support-search" placeholder="Search name or Wallet ID" maxlength="100"></label><p class="support-inbox-note">Conversations assigned to you</p><div class="support-threads"></div></aside><section class="support-conversation"><header class="support-person"><button type="button" class="support-back" aria-label="Back to conversations">‹</button><div><strong class="support-person-name" data-no-translate></strong><small class="support-person-detail"></small></div></header><div class="support-history"><button type="button" class="support-older" hidden>Load earlier messages</button><div class="support-empty"></div><div class="support-messages" role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions"></div></div><button type="button" class="support-new" hidden>New messages ↓</button><div class="support-status" role="status"></div><button type="button" class="support-retry" hidden>Try again</button><form class="support-compose" hidden><label class="support-sr" for="support-message">Message</label><textarea id="support-message" rows="2" maxlength="4000" placeholder="Write a message…"></textarea><div class="support-compose-bottom"><small><span class="support-char">0</span> / 4000</small><button type="submit" class="support-send">Send message <span aria-hidden="true">↑</span></button></div></form></section></div></div>`;
+ document.body.append(dialog);
+ const $=s=>dialog.querySelector(s),state={identity:null,overview:null,selected:null,rows:[],more:false,peer:0,version:0,fetching:false,sending:false,drafts:new Map(),request:null,listKey:'',messageKey:'',read:0,autoScroll:true};
+ let pollBusy=false,returnFocus;
+ async function api(route,body){const r=await fetch('/api/'+route,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const d=await r.json();if(r.status===401){reset();throw Error('Please sign in');}if(!r.ok)throw Object.assign(Error(d.error||'Could not load support'),{status:r.status});return d;}
+ function status(text,error=false){$('.support-status').textContent=text;$('.support-status').classList.toggle('is-error',error);}
+ function reset(){state.version++;state.identity=null;state.overview=null;state.selected=null;state.rows=[];state.drafts.clear();state.request=null;state.listKey='';state.messageKey='';state.fetching=false;state.sending=false;state.read=0;$('.support-messages').replaceChildren();$('.support-threads').replaceChildren();$('.support-compose').reset();if(dialog.open)dialog.close();document.querySelectorAll('.support-badge').forEach(e=>e.hidden=true);}
+ function badges(n){document.querySelectorAll('.support-badge').forEach(e=>{e.hidden=!n;e.textContent=n>99?'99+':String(n);});document.querySelectorAll('[data-support-open]').forEach(e=>e.setAttribute('aria-label',tr('Support')+(n?' · '+n+' '+tr('unread messages'):'')));}
+ function empty(text){$('.support-empty').textContent=tr(text);}
+ function showList(){dialog.classList.remove('support-show-thread');}
+ function close(){if(dialog.open)dialog.close();returnFocus?.focus();}
+ function fitPhone(){if(!window.visualViewport||!matchMedia('(max-width:650px)').matches){dialog.style.removeProperty('height');dialog.style.removeProperty('top');return;}dialog.style.height=window.visualViewport.height+'px';dialog.style.top=window.visualViewport.offsetTop+'px';}
+ window.visualViewport?.addEventListener('resize',fitPhone);window.visualViewport?.addEventListener('scroll',fitPhone);
+ dialog.addEventListener('close',()=>document.body.classList.remove('support-modal-open'));
+ $('.support-close').onclick=close;dialog.addEventListener('cancel',()=>{returnFocus?.focus();});
+ $('.support-back').onclick=showList;
+ $('.support-search').oninput=()=>renderList(true);
+ $('.support-new').onclick=()=>{bottom();$('.support-new').hidden=true;};
+ const history=$('.support-history');function bottom(){history.scrollTop=history.scrollHeight;}
+ function renderList(force=false){
+  if(!crm)return;const threads=state.overview?.threads||[],query=$('.support-search').value.toLowerCase(),key=JSON.stringify([threads,query,state.selected]);if(!force&&key===state.listKey)return;state.listKey=key;
+  const list=$('.support-threads');list.replaceChildren();
+  for(const t of threads.filter(t=>(t.name+' '+t.walletId).toLowerCase().includes(query))){
+   const b=document.createElement('button');b.type='button';b.className='support-thread'+(state.selected===t.userId?' selected':'');b.setAttribute('aria-pressed',String(state.selected===t.userId));
+   const avatar=document.createElement('span');avatar.className='support-avatar';avatar.textContent=(t.name||'U').slice(0,1).toUpperCase();avatar.dataset.noTranslate='';
+   const info=document.createElement('span');info.className='support-thread-info';const name=document.createElement('strong');name.textContent=t.name||t.walletId;name.dataset.noTranslate='';const wid=document.createElement('small');wid.textContent=t.walletId;wid.dataset.noTranslate='';const preview=document.createElement('span');preview.className='support-preview';preview.textContent=t.assigned?(t.preview||tr('No messages yet')):tr('Needs a support admin');preview.dataset.noTranslate='';info.append(name,wid,preview);b.append(avatar,info);
+   if(t.unread){const count=document.createElement('b');count.className='support-badge';count.textContent=t.unread;b.append(count);}
+   b.onclick=()=>select(t.userId);list.append(b);
+  }
+  if(!list.children.length){const p=document.createElement('p');p.className='support-list-empty';p.textContent=tr(query?'No conversations found':'Your assigned users will appear here.');list.append(p);}
+ }
+ async function overview(){const gen=state.version,d=await api('support');if(gen!==state.version||host.hidden)return;state.overview=d;badges(d.unread||0);renderList();
+  if(dialog.open&&!crm&&(!d.available||state.selected!==d.userId)){if(d.available)await select(d.userId);else unavailable();}
+  if(crm&&dialog.open&&state.selected&&!d.threads.some(t=>t.userId===state.selected)){state.version++;state.selected=null;state.rows=[];$('.support-messages').replaceChildren();$('.support-compose').hidden=true;$('.support-person-name').textContent='';empty('This conversation is no longer assigned to you.');}
+ }
+ function unavailable(){state.selected=null;state.rows=[];$('.support-messages').replaceChildren();$('.support-compose').hidden=true;$('.support-person-name').textContent=tr('Your support');$('.support-person-detail').textContent='';empty('Support will be available once an agent is assigned.');status('');$('.support-older').hidden=true;}
+ async function select(uid){
+  if(state.selected)state.drafts.set(state.selected,$('#support-message').value);
+  state.version++;state.selected=uid;state.rows=[];state.read=0;state.more=false;state.messageKey='';state.fetching=false;state.sending=false;$('#support-message').disabled=false;state.request=null;$('.support-messages').replaceChildren();$('.support-older').hidden=true;$('.support-retry').hidden=true;$('.support-new').hidden=true;$('.support-compose').hidden=true;dialog.classList.add('support-show-thread');status('');empty('Loading messages…');
+  $('#support-message').value=state.drafts.get(uid)||'';updateCount();renderList();
+  const t=state.overview?.threads?.find(t=>t.userId===uid);$('.support-person-name').textContent=crm?(t?.name||t?.walletId||''):state.overview?.agent?.name||tr('Your support');$('.support-person-detail').textContent=crm?(t?.walletId||''):tr('Your assigned support admin');
+  if(crm&&t&&!t.assigned){empty('This user needs a support admin.');const b=document.createElement('button');b.type='button';b.className='support-assign';b.textContent=tr('Assign to me');$('.support-empty').append(document.createElement('br'),b);b.onclick=async()=>{b.disabled=true;const gen=state.version;try{await api('support/assign',{userId:uid});if(gen!==state.version)return;await overview();await select(uid);}catch(e){if(gen===state.version){status(e.message,true);b.disabled=false;}}};return;}
+  await load(false,true);
+ }
+ function renderMessages(forceBottom=false){
+  const key=JSON.stringify([state.rows,state.peer]);if(key===state.messageKey)return;state.messageKey=key;
+  const nearBottom=history.scrollHeight-history.scrollTop-history.clientHeight<90;
+  const list=$('.support-messages');list.replaceChildren();
+  const outgoing=state.rows.filter(m=>crm?!m.fromUser:m.fromUser).at(-1);
+  let day='';for(const m of state.rows){const date=new Date(m.createdAt),next=date.toLocaleDateString(document.documentElement.lang||'en');if(next!==day){const divider=document.createElement('div');divider.className='support-date';divider.textContent=next;list.append(divider);day=next;}
+   const mine=crm?!m.fromUser:m.fromUser,row=document.createElement('article');row.className='support-message'+(mine?' mine':'');row.dataset.noTranslate='';
+   const body=document.createElement('p');body.textContent=m.body;const meta=document.createElement('small');meta.textContent=date.toLocaleTimeString(document.documentElement.lang||'en',{hour:'2-digit',minute:'2-digit'})+(mine&&outgoing?.seq===m.seq?' · '+tr(m.seq<=state.peer?'Seen':'Sent'):'');row.append(body,meta);list.append(row);
+  }
+  empty(state.rows.length?'':'No messages yet. Start the conversation.');
+  if(forceBottom||nearBottom)bottom();else $('.support-new').hidden=false;
+ }
+ async function load(older=false,first=false){
+  if(state.fetching||!state.selected||!dialog.open)return;const gen=state.version,uid=state.selected;state.fetching=true;$('.support-older').disabled=true;
+  try{const d=await api('support/messages?userId='+encodeURIComponent(uid)+(older?'&before='+state.rows[0]?.seq:''));if(gen!==state.version||!dialog.open)return;
+   const oldHeight=history.scrollHeight,oldTop=history.scrollTop;state.rows=[...new Map([...state.rows,...d.messages].map(m=>[m.seq,m])).values()].sort((a,b)=>a.seq-b.seq);state.peer=d.peerRead;if(first||older)state.more=d.hasMore;
+   $('.support-older').hidden=!state.more;$('.support-compose').hidden=false;$('.support-retry').hidden=true;status('');renderMessages(first);if(older)history.scrollTop=oldTop+history.scrollHeight-oldHeight;
+   const last=d.messages.at(-1)?.seq;
+   if(last>state.read&&document.visibilityState==='visible'&&(!crm||dialog.classList.contains('support-show-thread'))){await api('support/read',{userId:uid,seq:last});if(gen!==state.version)return;state.read=last;await overview();}
+  }catch(e){if(gen===state.version){if(e.status===404){$('.support-compose').hidden=true;state.rows=[];$('.support-messages').replaceChildren();empty('This conversation is unavailable.');}status(e.message,true);$('.support-retry').hidden=false;}}
+  finally{if(gen===state.version){state.fetching=false;$('.support-older').disabled=false;}}
+ }
+ $('.support-older').onclick=()=>load(true);$('.support-retry').onclick=()=>state.selected?load(false,true):overview();
+ function updateCount(){$('.support-char').textContent=$('#support-message').value.length;$('.support-send').disabled=state.sending||!$('#support-message').value.trim();}
+ $('#support-message').oninput=()=>{state.request=null;updateCount();};
+ $('#support-message').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('.support-compose').requestSubmit();}};
+ $('.support-compose').onsubmit=async e=>{
+  e.preventDefault();const text=$('#support-message').value.trim();if(state.sending||!state.selected||!text||text.length>4000)return;
+  const gen=state.version,uid=state.selected,request=state.request?.body===text?state.request:{requestId:crypto.randomUUID(),body:text,userId:uid};state.request=request;state.sending=true;$('#support-message').disabled=true;updateCount();status(tr('Sending…'));
+  try{const m=await api('support/send',request);if(gen!==state.version)return;state.rows=[...new Map([...state.rows,m].map(m=>[m.seq,m])).values()].sort((a,b)=>a.seq-b.seq);state.drafts.delete(uid);$('#support-message').value='';state.request=null;renderMessages(true);status('');await overview();}
+  catch(e){if(gen===state.version)status(tr('Message not sent. Your text is saved here. ')+e.message,true);}
+  finally{if(gen===state.version){state.sending=false;$('#support-message').disabled=false;updateCount();}}
+ };
+ async function open(){if(host.hidden)return;returnFocus=document.activeElement;if(!dialog.open)dialog.showModal();document.body.classList.add('support-modal-open');fitPhone();if(crm)window.CrmUX?.closeNavigation();empty('Loading support…');status('');try{await overview();if(crm){if(state.selected)await load();else{empty('Choose a conversation to start.');$('.support-person-name').textContent=tr('Your inbox');}}else if(state.overview?.available){if(state.selected!==state.overview.userId)await select(state.overview.userId);else await load();}else unavailable();}catch(e){status(e.message,true);$('.support-retry').hidden=false;}}
+ document.addEventListener('click',e=>{if(e.target.closest('[data-support-open],#support-open'))open();});
+ async function tick(){if(pollBusy||host.hidden||document.visibilityState!=='visible')return;pollBusy=true;try{await overview();if(dialog.open&&state.selected&&(!crm||dialog.classList.contains('support-show-thread')))await load();}catch(e){if(dialog.open)status(tr('Connection interrupted. Retrying…'),true);}finally{pollBusy=false;}}
+ let lastPoll=0;setInterval(()=>{if(dialog.open||Date.now()-lastPoll>20000){lastPoll=Date.now();tick();}},4000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+ new MutationObserver(()=>{if(host.hidden)reset();else tick();}).observe(host,{attributes:true,attributeFilter:['hidden']});
+ window.WalSupport={open,reset};tick();
+})();

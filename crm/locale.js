@@ -1,5 +1,40 @@
 window.CrmLocale=(()=>{
- const rows=`Workspace|Arbeitsbereich
+ const rows=`Support|Support
+Close support|Support schließen
+HERE TO HELP|WIR HELFEN IHNEN
+Your support|Ihr Support
+Your assigned support admin|Ihr zugewiesener Support-Admin
+Support will be available once an agent is assigned.|Support ist verfügbar, sobald ein Admin zugewiesen wurde.
+Write a message…|Nachricht schreiben…
+Message|Nachricht
+Messages|Nachrichten
+Send message|Nachricht senden
+Sent|Gesendet
+Seen|Gelesen
+Sending…|Wird gesendet…
+No messages yet. Start the conversation.|Noch keine Nachrichten. Beginnen Sie die Unterhaltung.
+Load earlier messages|Ältere Nachrichten laden
+New messages ↓|Neue Nachrichten ↓
+Loading messages…|Nachrichten werden geladen…
+Loading support…|Support wird geladen…
+This conversation is unavailable.|Diese Unterhaltung ist nicht verfügbar.
+Connection interrupted. Retrying…|Verbindung unterbrochen. Neuer Versuch…
+Message not sent. Your text is saved here.|Nachricht nicht gesendet. Ihr Text bleibt hier erhalten.
+Find a conversation|Unterhaltung suchen
+Search name or Wallet ID|Name oder Wallet-ID suchen
+Conversations assigned to you|Ihnen zugewiesene Unterhaltungen
+Back to conversations|Zurück zu Unterhaltungen
+No messages yet|Noch keine Nachrichten
+Needs a support admin|Support-Admin erforderlich
+No conversations found|Keine Unterhaltungen gefunden
+Your assigned users will appear here.|Ihre zugewiesenen Benutzer erscheinen hier.
+This user needs a support admin.|Dieser Benutzer benötigt einen Support-Admin.
+Assign to me|Mir zuweisen
+Choose a conversation to start.|Wählen Sie eine Unterhaltung aus.
+Your inbox|Ihr Posteingang
+This conversation is no longer assigned to you.|Diese Unterhaltung ist Ihnen nicht mehr zugewiesen.
+unread messages|ungelesene Nachrichten
+Workspace|Arbeitsbereich
 Management|Verwaltung
 Main navigation|Hauptnavigation
 Open navigation|Navigation öffnen
