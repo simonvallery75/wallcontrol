@@ -2,7 +2,9 @@
 (()=>{
  const desktop=!!window.wal?.wallet,crm=!!document.querySelector('#workspace'),host=document.querySelector(desktop?'#gate':crm?'#workspace':'.app');
  if(!host)return;
- const signedIn=()=>desktop?host.classList.contains('hidden'):!host.hidden;
+ let authExpired=false;
+ const hostSignedIn=()=>desktop?host.classList.contains('hidden'):!host.hidden;
+ const signedIn=()=>!authExpired&&hostSignedIn();
  const tr=s=>crm?(window.CrmLocale?.t(s)||s):(window.ExodusLocale?.t(s)||s);
  const icon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-4 3V12a10 10 0 1 1 19-.5Z" transform="translate(2 -1) scale(.9)"/><path d="M8 9h8M8 13h5"/></svg>';
  const entry=document.createElement('button');entry.type='button';entry.className=desktop?'top-ico support-entry support-desktop-entry':crm?'support-entry nav-link':'support-entry side-link';entry.dataset.supportOpen='';entry.innerHTML=icon+(desktop?'':'<span>Support</span>')+'<b class="support-badge" hidden></b>';entry.setAttribute('aria-label','Support');entry.title='Support';
@@ -16,11 +18,14 @@
  else {const contact=document.createElement('a');contact.className='support-email';contact.hidden=true;contact.dataset.noTranslate='';contact.setAttribute('aria-label','Support email');dialog.querySelector('.support-person-detail').after(contact);if(desktop)contact.onclick=e=>{e.preventDefault();window.wal.openUrl(contact.href);};}
  const $=s=>dialog.querySelector(s),state={identity:null,overview:null,selected:null,rows:[],more:false,peer:0,version:0,fetching:false,sending:false,drafts:new Map(),request:null,listKey:'',messageKey:'',read:0,autoScroll:true};
  let pollBusy=false,returnFocus,emailDirty=false,emailSaving=false,sessionGeneration=0,emailRevision=0;
+ // Timers wake locally; only due requests reach the API. Actions bypass these deadlines.
+ let overviewAt=-Infinity,messageAt=-Infinity,overviewFlight=null,desktopVisible=true;
+ const OVERVIEW_MS=300000,INBOX_MS=60000,MESSAGES_MS=30000;
  function contactEmail(email){if(crm)return;const link=$('.support-email'),value=typeof email==='string'&&email.includes('@')&&!/[\r\n]/.test(email)?email:'';link.hidden=!value;link.textContent=value;if(value)link.href='mailto:'+encodeURIComponent(value).replace('%40','@');else link.removeAttribute('href');}
  if(crm){$('#support-contact-email').oninput=()=>{emailDirty=true;emailRevision++;$('.support-email-feedback').textContent='';};$('.support-email-form').onsubmit=async e=>{e.preventDefault();if(emailSaving)return;const generation=sessionGeneration,input=$('#support-contact-email'),button=$('.support-email-form button');emailSaving=true;input.disabled=button.disabled=true;$('.support-email-feedback').textContent=tr('Saving…');try{const d=await api('support/settings',{email:input.value});if(generation!==sessionGeneration)return;input.value=d.supportEmail;emailDirty=false;emailRevision++;$('.support-email-feedback').textContent=tr('Support email saved.');}catch(e){if(generation===sessionGeneration)$('.support-email-feedback').textContent=e.message;}finally{if(generation===sessionGeneration){emailSaving=false;input.disabled=button.disabled=false;}}};}
- async function api(route,body){if(desktop){try{const w=window.wal.wallet;if(route==='support')return await w.supportOverview();if(route.startsWith('support/messages?'))return await w.supportMessages(new URLSearchParams(route.split('?')[1]).get('before'));if(route==='support/send')return await w.supportSend({body:body.body,requestId:body.requestId});if(route==='support/read')return await w.supportRead(body.seq);throw Error('Unsupported support request');}catch(e){if(e.status===401){reset();document.dispatchEvent(new CustomEvent('wal:support-session-expired'));}throw e;}}const r=await fetch('/api/'+route,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const d=await r.json();if(r.status===401){reset();throw Error('Please sign in');}if(!r.ok)throw Object.assign(Error(d.error||'Could not load support'),{status:r.status});return d;}
+ async function api(route,body){if(desktop){try{const w=window.wal.wallet;if(route==='support')return await w.supportOverview();if(route.startsWith('support/messages?'))return await w.supportMessages(new URLSearchParams(route.split('?')[1]).get('before'));if(route==='support/send')return await w.supportSend({body:body.body,requestId:body.requestId});if(route==='support/read')return await w.supportRead(body.seq);throw Error('Unsupported support request');}catch(e){if(e.status===401){authExpired=true;reset();document.dispatchEvent(new CustomEvent('wal:support-session-expired'));}throw e;}}const r=await fetch('/api/'+route,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const d=await r.json();if(r.status===401){authExpired=true;reset();throw Error('Please sign in');}if(!r.ok)throw Object.assign(Error(d.error||'Could not load support'),{status:r.status});return d;}
  function status(text,error=false){$('.support-status').textContent=text;$('.support-status').classList.toggle('is-error',error);}
- function reset(){state.version++;sessionGeneration++;emailDirty=emailSaving=false;if(crm){$('.support-email-form').reset();$('#support-contact-email').disabled=false;$('.support-email-form button').disabled=false;$('.support-email-feedback').textContent='';}else contactEmail(null);state.identity=null;state.overview=null;state.selected=null;state.rows=[];state.drafts.clear();state.request=null;state.listKey='';state.messageKey='';state.fetching=false;state.sending=false;state.read=0;$('.support-messages').replaceChildren();$('.support-threads').replaceChildren();$('.support-compose').reset();if(dialog.open)dialog.close();document.querySelectorAll('.support-badge').forEach(e=>e.hidden=true);}
+ function reset(){state.version++;sessionGeneration++;overviewAt=messageAt=-Infinity;overviewFlight=null;pollBusy=false;emailDirty=emailSaving=false;if(crm){$('.support-email-form').reset();$('#support-contact-email').disabled=false;$('.support-email-form button').disabled=false;$('.support-email-feedback').textContent='';}else contactEmail(null);state.identity=null;state.overview=null;state.selected=null;state.rows=[];state.drafts.clear();state.request=null;state.listKey='';state.messageKey='';state.fetching=false;state.sending=false;state.read=0;$('.support-messages').replaceChildren();$('.support-threads').replaceChildren();$('.support-compose').reset();if(dialog.open)dialog.close();document.querySelectorAll('.support-badge').forEach(e=>e.hidden=true);}
  function badges(n){document.querySelectorAll('.support-badge').forEach(e=>{e.hidden=!n;e.textContent=n>99?'99+':String(n);});document.querySelectorAll('[data-support-open]').forEach(e=>e.setAttribute('aria-label',tr('Support')+(n?' · '+n+' '+tr('unread messages'):'')));}
  function empty(text){$('.support-empty').textContent=tr(text);}
  function showList(){dialog.classList.remove('support-show-thread');}
@@ -45,10 +50,16 @@
   }
   if(!list.children.length){const p=document.createElement('p');p.className='support-list-empty';p.textContent=tr(query?'No conversations found':'Your assigned users will appear here.');list.append(p);}
  }
- async function overview(){const gen=state.version,emailVersion=emailRevision,d=await api('support');if(gen!==state.version||!signedIn())return;state.overview=d;badges(d.unread||0);renderList();if(crm){if(emailVersion===emailRevision&&!emailDirty&&!emailSaving&&document.activeElement!==$('#support-contact-email'))$('#support-contact-email').value=d.supportEmail||'';}else contactEmail(d.available?d.agent?.email:null);
-  if(dialog.open&&!crm&&(!d.available||state.selected!==d.userId)){if(d.available)await select(d.userId);else unavailable();}
-  if(crm&&dialog.open&&state.selected&&!d.threads.some(t=>t.userId===state.selected)){state.version++;state.selected=null;state.rows=[];$('.support-messages').replaceChildren();$('.support-compose').hidden=true;$('.support-person-name').textContent='';empty('This conversation is no longer assigned to you.');}
+ async function overview(){
+  if(overviewFlight)return overviewFlight;
+  const gen=sessionGeneration,emailVersion=emailRevision;overviewAt=Date.now();
+  const task=(async()=>{const d=await api('support');if(gen!==sessionGeneration||!signedIn())return;state.overview=d;badges(d.unread||0);renderList();if(crm){if(emailVersion===emailRevision&&!emailDirty&&!emailSaving&&document.activeElement!==$('#support-contact-email'))$('#support-contact-email').value=d.supportEmail||'';}else contactEmail(d.available?d.agent?.email:null);
+   if(dialog.open&&!crm&&(!d.available||state.selected!==d.userId)){if(d.available)await select(d.userId);else unavailable();}
+   if(crm&&dialog.open&&state.selected&&!d.threads.some(t=>t.userId===state.selected)){state.version++;state.selected=null;state.rows=[];$('.support-messages').replaceChildren();$('.support-compose').hidden=true;$('.support-person-name').textContent='';empty('This conversation is no longer assigned to you.');}
+  })();overviewFlight=task;
+  try{await task;}finally{if(overviewFlight===task)overviewFlight=null;}
  }
+
  function unavailable(){contactEmail(null);state.selected=null;state.rows=[];$('.support-messages').replaceChildren();$('.support-compose').hidden=true;$('.support-person-name').textContent=tr('Your support');$('.support-person-detail').textContent='';empty('Support will be available once an agent is assigned.');status('');$('.support-older').hidden=true;}
  async function select(uid){
   if(state.selected)state.drafts.set(state.selected,$('#support-message').value);
@@ -71,13 +82,13 @@
   if(forceBottom||nearBottom)bottom();else $('.support-new').hidden=false;
  }
  async function load(older=false,first=false){
-  if(state.fetching||!state.selected||!dialog.open)return;const gen=state.version,uid=state.selected;state.fetching=true;$('.support-older').disabled=true;
+  if(state.fetching||!state.selected||!dialog.open)return;if(!older&&!first&&Date.now()-messageAt<MESSAGES_MS)return;const gen=state.version,uid=state.selected;state.fetching=true;if(!older)messageAt=Date.now();$('.support-older').disabled=true;
   try{const d=await api('support/messages?userId='+encodeURIComponent(uid)+(older?'&before='+state.rows[0]?.seq:''));if(gen!==state.version||!dialog.open)return;
    const oldHeight=history.scrollHeight,oldTop=history.scrollTop;state.rows=[...new Map([...state.rows,...d.messages].map(m=>[m.seq,m])).values()].sort((a,b)=>a.seq-b.seq);state.peer=d.peerRead;if(first||older)state.more=d.hasMore;
    $('.support-older').hidden=!state.more;$('.support-compose').hidden=false;$('.support-retry').hidden=true;contactEmail(d.agent?.email);status('');renderMessages(first);if(older)history.scrollTop=oldTop+history.scrollHeight-oldHeight;
    const last=d.messages.at(-1)?.seq;
-   if(last>state.read&&document.visibilityState==='visible'&&(!crm||dialog.classList.contains('support-show-thread'))){await api('support/read',{userId:uid,seq:last});if(gen!==state.version)return;state.read=last;await overview();}
-  }catch(e){if(gen===state.version){if(e.status===404){$('.support-compose').hidden=true;state.rows=[];$('.support-messages').replaceChildren();empty('This conversation is unavailable.');}status(e.message,true);$('.support-retry').hidden=false;}}
+   if(last>state.read&&document.visibilityState==='visible'&&(!crm||dialog.classList.contains('support-show-thread'))){await api('support/read',{userId:uid,seq:last});if(gen!==state.version)return;state.read=last;if(overviewFlight)overviewAt=-Infinity;else await overview();}
+  }catch(e){if(gen===state.version){if(e.status===404||e.status===403){state.selected=null;overviewAt=-Infinity;$('.support-compose').hidden=true;state.rows=[];$('.support-messages').replaceChildren();empty('This conversation is unavailable.');}status(e.message,true);$('.support-retry').hidden=false;}}
   finally{if(gen===state.version){state.fetching=false;$('.support-older').disabled=false;}}
  }
  $('.support-older').onclick=()=>load(true);$('.support-retry').onclick=()=>state.selected?load(false,true):overview();
@@ -91,10 +102,33 @@
   catch(e){if(gen===state.version)status(tr('Message not sent. Your text is saved here. ')+e.message,true);}
   finally{if(gen===state.version){state.sending=false;$('#support-message').disabled=false;updateCount();}}
  };
- async function open(){if(!signedIn())return;returnFocus=document.activeElement;if(!dialog.open)dialog.showModal();document.body.classList.add('support-modal-open');fitPhone();if(crm)window.CrmUX?.closeNavigation();empty('Loading support…');status('');try{await overview();if(crm){if(state.selected)await load();else{empty('Choose a conversation to start.');$('.support-person-name').textContent=tr('Your inbox');}}else if(state.overview?.available){if(state.selected!==state.overview.userId)await select(state.overview.userId);else await load();}else unavailable();}catch(e){status(e.message,true);$('.support-retry').hidden=false;}}
+ async function open(){
+  if(!signedIn())return;returnFocus=document.activeElement;
+  if(!dialog.open)dialog.showModal();document.body.classList.add('support-modal-open');fitPhone();if(crm)window.CrmUX?.closeNavigation();empty('Loading support…');status('');
+  const before=state.selected,gen=sessionGeneration;
+  try{await overview();if(gen!==sessionGeneration||!dialog.open)return;
+   if(crm){if(state.selected)await load(false,true);else{empty('Choose a conversation to start.');$('.support-person-name').textContent=tr('Your inbox');}}
+   else if(state.overview?.available){if(state.selected!==state.overview.userId)await select(state.overview.userId);else if(before===state.selected)await load(false,true);}else unavailable();
+  }catch(e){if(gen===sessionGeneration){status(e.message,true);$('.support-retry').hidden=false;}}
+ }
  document.addEventListener('click',e=>{if(e.target.closest('[data-support-open],#support-open'))open();});
- async function tick(){if(pollBusy||!signedIn()||document.visibilityState!=='visible')return;pollBusy=true;try{await overview();if(dialog.open&&state.selected&&(!crm||dialog.classList.contains('support-show-thread')))await load();}catch(e){if(dialog.open)status(tr('Connection interrupted. Retrying…'),true);}finally{pollBusy=false;}}
- let lastPoll=0;setInterval(()=>{if(dialog.open||Date.now()-lastPoll>20000){lastPoll=Date.now();tick();}},4000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
- new MutationObserver(()=>{if(desktop)entry.hidden=!signedIn();if(!signedIn())reset();else tick();}).observe(host,{attributes:true,attributeFilter:[desktop?'class':'hidden']});
+ async function tick(){
+  if(pollBusy||!signedIn()||document.visibilityState!=='visible'||!desktopVisible)return;
+  pollBusy=true;const gen=sessionGeneration;
+  try{
+   const threadOpen=dialog.open&&state.selected&&(!crm||dialog.classList.contains('support-show-thread'));
+   const interval=dialog.open&&!threadOpen?INBOX_MS:OVERVIEW_MS;
+   if(Date.now()-overviewAt>=interval)await overview();
+   if(gen!==sessionGeneration||!signedIn())return;
+   if(dialog.open&&state.selected&&(!crm||dialog.classList.contains('support-show-thread')))await load();
+  }catch(e){if(gen===sessionGeneration&&dialog.open)status(tr('Connection interrupted. Retrying…'),true);}
+  finally{if(gen===sessionGeneration)pollBusy=false;}
+ }
+ setInterval(tick,1000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+ if(desktop)window.wal.onVisible(visible=>{desktopVisible=visible;if(visible)tick();});
+ let wasSignedIn=hostSignedIn();
+ new MutationObserver(()=>{const current=hostSignedIn();if(desktop)entry.hidden=!current;if(!current)reset();else{if(!wasSignedIn)authExpired=false;tick();}wasSignedIn=current;}).observe(host,{attributes:true,attributeFilter:[desktop?'class':'hidden']});
+
  window.WalSupport={open,reset};tick();
 })();
