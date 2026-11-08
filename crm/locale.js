@@ -1,5 +1,20 @@
 window.CrmLocale=(()=>{
- const rows=`Support email|Support-E-Mail
+ const rows=`Online apps|Apps online
+Online at last check|Bei der letzten Prüfung online
+Desktop sessions active in the 5 minutes before this check.|Desktop-Sitzungen, die in den 5 Minuten vor dieser Prüfung aktiv waren.
+App activity is not available yet.|App-Aktivität ist noch nicht verfügbar.
+Use Refresh to check again.|Erneut mit „Aktualisieren“ prüfen.
+All groups|Alle Gruppen
+Your group|Ihre Gruppe
+Unknown version|Unbekannte Version
+Unknown platform|Unbekannte Plattform
+No recently active desktop sessions.|Keine kürzlich aktiven Desktop-Sitzungen.
+Snapshot|Momentaufnahme
+Older snapshot|Ältere Momentaufnahme
+Checked|Geprüft
+May have changed since this check. Use Refresh for a new snapshot.|Seit dieser Prüfung kann sich der Status geändert haben. „Aktualisieren“ lädt eine neue Momentaufnahme.
+Counts sign-in sessions, not unique computers. Older apps may not report a version.|Gezählt werden Anmeldesitzungen, nicht einzelne Computer. Ältere Apps melden möglicherweise keine Version.
+Support email|Support-E-Mail
 Shown only to users assigned to you. Leave empty to hide.|Wird nur Ihren zugewiesenen Benutzern angezeigt. Zum Ausblenden leer lassen.
 Save email|E-Mail speichern
 Support email saved.|Support-E-Mail gespeichert.
