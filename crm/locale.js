@@ -1,5 +1,17 @@
 window.CrmLocale=(()=>{
- const rows=`Online apps|Apps online
+ const rows=`Account access|Kontozugriff
+Disabling blocks sign-in on the app and website.|Eine Sperrung verhindert die Anmeldung in der App und auf der Website.
+Account disabled|Konto gesperrt
+Account enabled|Konto aktiviert
+Disable account|Konto sperren
+Enable account|Konto aktivieren
+Disabling…|Wird gesperrt…
+Enabling…|Wird aktiviert…
+Account disabled. App and website access is blocked.|Konto gesperrt. Der Zugriff auf App und Website ist blockiert.
+Account enabled. The user can sign in again.|Konto aktiviert. Der Benutzer kann sich wieder anmelden.
+Account disabled. Refresh to reload the latest account details.|Konto gesperrt. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
+Account enabled. Refresh to reload the latest account details.|Konto aktiviert. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
+Online apps|Apps online
 Online at last check|Bei der letzten Prüfung online
 Desktop sessions active in the 5 minutes before this check.|Desktop-Sitzungen, die in den 5 Minuten vor dieser Prüfung aktiv waren.
 App activity is not available yet.|App-Aktivität ist noch nicht verfügbar.
