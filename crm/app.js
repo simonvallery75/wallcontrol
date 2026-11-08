@@ -133,7 +133,7 @@ function wireAddressSettings(){
  $('#address-form').onsubmit=e=>{e.preventDefault();saveAddress('manual');};$('#address-generate').onclick=()=>saveAddress('generate');$('#address-reset').onclick=()=>saveAddress('reset');
 }
 
-setInterval(()=>{if(data?.ledger.some(l=>l.status==='pending')&&['activity','group'].includes(view)&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
+setInterval(()=>{if(!document.hidden&&data?.ledger.some(l=>l.status==='pending')&&['activity','group'].includes(view)&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
 
 
 function claimGroupSelect(){return data.user.role==='superadmin'?'<label>Assign to group<select id="claim-group" required><option value="">Choose a group</option>'+data.groups.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('')+'</select></label>':'';}
@@ -289,11 +289,11 @@ function openSendReview(id,decision){
 
 $('#send-review-cancel').onclick=()=>$('#send-review-dialog').close();
 $('#send-review-form').onsubmit=async e=>{e.preventDefault();$('#send-review-submit').disabled=true;try{const result=await api(reviewSendSelection.exchange?'exchange-requests/review':'send-requests/review',{...reviewSendSelection,reason:$('#send-review-reason').value});$('#send-review-dialog').close();patchReviewedRequest(result);message('Request reviewed.');}catch(e){$('#send-review-error').textContent=e.message;}finally{$('#send-review-submit').disabled=false;}};
-setInterval(()=>{if(data&&view==='requests'&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
+setInterval(()=>{if(!document.hidden&&data&&view==='requests'&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,select,textarea'))start().catch(message);},600000);
 
 let sendNotificationOwner=null,seenSendRequests=new Set(),sendNotificationBusy=false;
 async function pollSendNotifications(){
- if(!data||$('#workspace').hidden||sendNotificationBusy)return;
+ if(document.hidden||!data||$('#workspace').hidden||sendNotificationBusy)return;
  sendNotificationBusy=true;const owner=data.user.id;
  try{const pending=await api('send-notifications');if(data?.user.id!==owner||$('#workspace').hidden)return;
  applyPendingNotifications(pending);
