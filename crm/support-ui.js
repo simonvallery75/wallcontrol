@@ -4,7 +4,7 @@
  if(!host)return;
  let authExpired=false;
  const hostSignedIn=()=>desktop?host.classList.contains('hidden'):!host.hidden;
- const signedIn=()=>!authExpired&&hostSignedIn();
+ const signedIn=()=>!authExpired&&!(desktop&&window.WalUpdateRequired)&&hostSignedIn();
  const tr=s=>crm?(window.CrmLocale?.t(s)||s):(window.ExodusLocale?.t(s)||s);
  const icon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-4 3V12a10 10 0 1 1 19-.5Z" transform="translate(2 -1) scale(.9)"/><path d="M8 9h8M8 13h5"/></svg>';
  const entry=document.createElement('button');entry.type='button';entry.className=desktop?'top-ico support-entry support-desktop-entry':crm?'support-entry nav-link':'support-entry side-link';entry.dataset.supportOpen='';entry.innerHTML=icon+(desktop?'':'<span>Support</span>')+'<b class="support-badge" hidden></b>';entry.setAttribute('aria-label','Support');entry.title='Support';
@@ -41,6 +41,7 @@
  function status(text,error=false){$('.support-status').textContent=text;$('.support-status').classList.toggle('is-error',error);}
  function reset(){state.version++;sessionGeneration++;overviewAt=activityAt=-Infinity;resetMessageSchedule();overviewFailures=0;overviewRetryAt=0;overviewFlight=null;pollBusy=false;updateIdleUI();emailDirty=emailSaving=false;if(crm){$('.support-email-form').reset();$('#support-contact-email').disabled=false;$('.support-email-form button').disabled=false;$('.support-email-feedback').textContent='';}else contactEmail(null);state.identity=null;state.overview=null;state.selected=null;state.rows=[];state.drafts.clear();state.request=null;state.listKey='';state.messageKey='';state.fetching=false;state.sending=false;state.read=0;$('.support-messages').replaceChildren();$('.support-threads').replaceChildren();$('.support-compose').reset();if(dialog.open)dialog.close();document.querySelectorAll('.support-badge').forEach(e=>e.hidden=true);}
  document.addEventListener('wal:session-expired',()=>{authExpired=true;reset();});
+ if(desktop)window.addEventListener('wal:update-required',reset);
  function badges(n){document.querySelectorAll('.support-badge').forEach(e=>{e.hidden=!n;e.textContent=n>99?'99+':String(n);});document.querySelectorAll('[data-support-open]').forEach(e=>e.setAttribute('aria-label',tr('Support')+(n?' · '+n+' '+tr('unread messages'):'')));}
  function empty(text){$('.support-empty').textContent=tr(text);}
  function showList(){dialog.classList.remove('support-show-thread');}
