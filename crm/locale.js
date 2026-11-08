@@ -109,11 +109,6 @@ Groups|Gruppen
 Group|Gruppe
 Download app|App herunterladen
 Windows (64-bit)|Windows (64-Bit)
-Mac · Apple Silicon|Mac · Apple Silicon
-M1 and newer Macs|Macs mit M1 oder neuer
-Mac · Intel|Mac · Intel
-Intel-based Macs|Intel-basierte Macs
-Mac installers are being refined. You may encounter issues during installation.|Die Mac-Installationsprogramme werden weiter optimiert. Bei der Installation können Probleme auftreten.
 ↻ Refresh|↻ Aktualisieren
 Refresh|Aktualisieren
 Refresh this page|Diese Seite aktualisieren
