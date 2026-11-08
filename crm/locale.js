@@ -1,5 +1,13 @@
 window.CrmLocale=(()=>{
- const rows=`Account access|Kontozugriff
+ const rows=`Change password|Passwort ändern
+New password|Neues Passwort
+Confirm new password|Neues Passwort bestätigen
+Changing…|Wird geändert…
+Use 10–128 characters.|Verwenden Sie 10–128 Zeichen.
+The passwords do not match.|Die Passwörter stimmen nicht überein.
+Set a new password for this user’s app and website sign-in. Existing sessions will lose access. A disabled account stays blocked.|Legen Sie ein neues Passwort für die Anmeldung dieses Benutzers in der App und auf der Website fest. Bestehende Sitzungen verlieren den Zugriff. Ein gesperrtes Konto bleibt gesperrt.
+Password changed. The user must use the new password for app and website sign-in.|Passwort geändert. Der Benutzer muss sich in der App und auf der Website mit dem neuen Passwort anmelden.
+Account access|Kontozugriff
 Disabling blocks sign-in on the app and website.|Eine Sperrung verhindert die Anmeldung in der App und auf der Website.
 Account disabled|Konto gesperrt
 Account enabled|Konto aktiviert

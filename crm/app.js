@@ -6,7 +6,7 @@ const assetAmount=v=>Number(v).toLocaleString(CrmLocale.locale,{maximumFractionD
 const dollars=v=>v===null||v===undefined?'—':Number(v).toLocaleString(CrmLocale.locale,{style:'currency',currency:'USD',maximumFractionDigits:2});
 const date=v=>new Date(v).toLocaleString(CrmLocale.locale);
 let mode='login',data,view='overview',adjustment,activeGroup=null,crmSessionGeneration=0,addressSelection={groupId:'',userId:'',asset:'eth'};
-async function api(route,body){const session=crmSessionGeneration,r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok){if(session===crmSessionGeneration&&(r.status===401||(r.status===403&&route.startsWith('dashboard'))))clearDashboard();throw Object.assign(Error(value.error),{status:r.status});}if(body&&['groups','admins','users/details','users/status','points','addresses','claims/assign','groups/remove','sender-defaults','send-requests/review','exchange-requests/review'].includes(route))invalidateDashboard();if(route==='groups/remove')dashboardCache.clear();return value;}
+async function api(route,body){const session=crmSessionGeneration,r=await fetch('/api/'+route,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const value=await r.json();if(!r.ok){if(session===crmSessionGeneration&&(r.status===401||(r.status===403&&route.startsWith('dashboard'))))clearDashboard();throw Object.assign(Error(value.error),{status:r.status});}if(body&&['groups','admins','users/details','users/status','users/password','points','addresses','claims/assign','groups/remove','sender-defaults','send-requests/review','exchange-requests/review'].includes(route))invalidateDashboard();if(route==='groups/remove')dashboardCache.clear();return value;}
 function authMode(next){mode=next;$('#name-label').hidden=mode!=='setup';$('#auth-title').textContent=mode==='setup'?'Create your owner account.':'Welcome back.';$('#auth-submit').textContent=mode==='setup'?'Create owner account':'Sign in';$('#auth-sub').textContent=mode==='setup'?'Set up the super admin who manages groups and admins.':'Sign in with your email and password.';}
 $('#auth-form').onsubmit=async e=>{e.preventDefault();$('#auth-error').textContent='';$('#auth-submit').disabled=true;try{await api(mode,{name:$('#name').value,email:$('#email').value,password:$('#password').value});$('#password').value='';await start();}catch(e){$('#auth-error').textContent=e.message;}finally{$('#auth-submit').disabled=false;}};
 let renderedKey='',userUi={query:'',filter:'all',open:[]},groupTab='Users';
@@ -17,7 +17,7 @@ const dashboardTTL=600000;
 const coreFields={groups:['groups','users'],admins:['groups','users'],claims:['groups','users'],players:['groups','users','wallets','senderDefaults'],addresses:['groups','users','addressSettings']};
 const pageKey=(page=view,group=activeGroup)=>page+'|'+(group||'');
 function invalidateDashboard(){dashboardGeneration++;for(const entry of dashboardCache.values())entry.time=0;}
-function clearDashboard(){window.CrmUX?.closeNavigation();crmSessionGeneration++;dashboardGeneration++;navigationSerial++;dashboardCache.clear();dashboardFlights.clear();appPresenceCache.clear();data=null;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#view').replaceChildren();$('#workspace').hidden=true;$('#auth').hidden=false;}
+function clearDashboard(){window.CrmUX?.closeNavigation();crmSessionGeneration++;dashboardGeneration++;navigationSerial++;dashboardCache.clear();dashboardFlights.clear();appPresenceCache.clear();data=null;closeUserPassword();document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#view').replaceChildren();$('#workspace').hidden=true;$('#auth').hidden=false;}
 function cachedPage(page,group){
  const exact=dashboardCache.get(pageKey(page,group));if(exact)return exact;
  const needed=coreFields[page];if(!needed)return null;
@@ -112,10 +112,62 @@ function wireCommonActions(){
  document.querySelectorAll('[data-copy-wallet-id]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(b.dataset.copyWalletId);message('Wallet ID copied.');}catch{message(new Error('Could not copy. Please select and copy the Wallet ID.'));}});
  document.querySelectorAll('[data-review-send]').forEach(b=>b.onclick=()=>openSendReview(b.dataset.reviewSend,b.dataset.decision));
  document.querySelectorAll('[data-edit-user]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();openUserDetails(b.dataset.editUser);});
+ document.querySelectorAll('[data-change-password]').forEach(b=>{b.disabled=passwordChangesPending.has(accountStatusKey(b.dataset.changePassword));b.onclick=()=>openUserPassword(b.dataset.changePassword);});
  document.querySelectorAll('[data-status]').forEach(b=>{b.disabled=accountStatusPending.has(accountStatusKey(b.dataset.status));b.onclick=()=>changeAccountStatus(b);});
  document.querySelectorAll('[data-credit]').forEach(b=>b.onclick=()=>openAdjustment(data.wallets.find(w=>w.id===b.dataset.credit)));
 
 }
+
+// Passwords live only in this form and the single submitted request, never in dashboard data.
+const passwordChangesPending=new Set();
+let userPasswordSelection=null;
+function clearUserPassword(){
+ if(!$('#user-password-dialog'))return;
+ $('#user-password-form').reset();$('#user-password-error').textContent='';$('#user-password-account').textContent='';userPasswordSelection=null;
+}
+function closeUserPassword(){clearUserPassword();$('#user-password-dialog')?.close();}
+function openUserPassword(id){
+ const user=data?.users.find(u=>u.id===id&&u.role==='player');
+ if(!user||!['admin','superadmin'].includes(data.user.role)||passwordChangesPending.has(accountStatusKey(id)))return;
+ let dialog=$('#user-password-dialog');
+ if(!dialog){
+  dialog=document.createElement('dialog');dialog.id='user-password-dialog';dialog.setAttribute('aria-labelledby','user-password-title');
+  dialog.innerHTML='<form id="user-password-form"><h2 id="user-password-title">Change password</h2><p id="user-password-account" class="sub" data-no-translate></p><p class="sub">Set a new password for this user’s app and website sign-in. Existing sessions will lose access. A disabled account stays blocked.</p><label>New password<input id="user-password-new" type="password" required minlength="10" maxlength="128" autocomplete="new-password" spellcheck="false"></label><label>Confirm new password<input id="user-password-confirm" type="password" required minlength="10" maxlength="128" autocomplete="new-password" spellcheck="false"></label><p class="sub">Use 10–128 characters.</p><p id="user-password-error" class="error" role="alert"></p><div class="actions"><button type="button" class="secondary" id="user-password-cancel">Cancel</button><button type="submit" class="primary" id="user-password-save">Change password</button></div></form>';
+  document.body.append(dialog);
+  $('#user-password-cancel').onclick=closeUserPassword;
+  dialog.addEventListener('cancel',event=>{if(userPasswordSelection&&passwordChangesPending.has(userPasswordSelection.key))event.preventDefault();else clearUserPassword();});
+  dialog.addEventListener('close',()=>{if(!dialog.open)clearUserPassword();});
+  $('#user-password-form').onsubmit=submitUserPassword;
+ }
+ userPasswordSelection={id,key:accountStatusKey(id),session:crmSessionGeneration,owner:data.user.id};
+ $('#user-password-form').reset();$('#user-password-error').textContent='';$('#user-password-account').textContent=userDisplayName(user)+(user.wallet_id?' · '+user.wallet_id:'');
+ setPasswordFormBusy(false);dialog.showModal();$('#user-password-new').focus();
+}
+function setPasswordFormBusy(busy){
+ for(const id of ['user-password-new','user-password-confirm','user-password-cancel','user-password-save'])$('#'+id).disabled=busy;
+ $('#user-password-save').textContent=CrmLocale.t(busy?'Changing…':'Change password');$('#user-password-form').setAttribute('aria-busy',String(busy));
+}
+async function submitUserPassword(event){
+ event.preventDefault();const context=userPasswordSelection;if(!context||passwordChangesPending.has(context.key))return;
+ const password=$('#user-password-new').value;
+ if(password.length<10||password.length>128){$('#user-password-error').textContent=CrmLocale.t('Use 10–128 characters.');$('#user-password-new').focus();return;}
+ if(password!==$('#user-password-confirm').value){$('#user-password-error').textContent=CrmLocale.t('The passwords do not match.');$('#user-password-confirm').focus();return;}
+ const current=()=>context.session===crmSessionGeneration&&data?.user.id===context.owner;
+ passwordChangesPending.add(context.key);setPasswordFormBusy(true);$('#user-password-error').textContent='';
+ try{
+  await api('users/password',{userId:context.id,password});if(!current())return;
+  if(userPasswordSelection===context)closeUserPassword();
+  message('Password changed. The user must use the new password for app and website sign-in.');
+ }catch(error){if(current()&&userPasswordSelection===context)$('#user-password-error').textContent=error.message;}
+ finally{
+  passwordChangesPending.delete(context.key);
+  if(current()){
+   if(userPasswordSelection===context)setPasswordFormBusy(false);
+   document.querySelectorAll('[data-change-password]').forEach(b=>{if(b.dataset.changePassword===context.id)b.disabled=false;});
+  }
+ }
+}
+
 let activeQuote=null,editCurrency='ASSET',quoteTimer,quoteRequest=0,submitting=false;
 function updateQuoteState(){const valid=activeQuote&&activeQuote.expiresAt>Date.now();$('#credit-submit').disabled=!valid||submitting;if(activeQuote&&!valid)$('#credit-rate').textContent='Quote expired. Refresh it to review the current conversion.';}
 function convertAmount(){if(!activeQuote)return;try{if(editCurrency==='USD'){const value=$('#credit-usd').value.trim();$('#credit-delta').value=value?WalAmounts.format(WalAmounts.fromUsd(value,activeQuote.price)):'';}else{const value=$('#credit-delta').value.trim();$('#credit-usd').value=value?WalAmounts.toUsd(WalAmounts.toUnits(value),activeQuote.price):'';}$('#credit-error').textContent='';}catch(e){$('#credit-error').textContent=e.message;}}
@@ -219,7 +271,7 @@ function renderOverview(players){
 }
 function renderUserDirectory(players){return '<section class="panel user-directory"><div class="panel-head"><h2>Users <span class="count-badge">'+players.length+'</span></h2></div><div class="directory-tools"><label class="search-box">'+uiIcon('players')+'<input id="user-search" type="search" placeholder="Search name, Wallet ID, email or phone" aria-label="Search your users"></label><select id="user-filter" aria-label="Filter users"><option value="all">All statuses</option><option value="Active">Active</option><option value="Unassigned">Unassigned</option><option value="Suspended">Suspended</option><option value="Setup pending">Setup pending</option></select><span id="user-count">'+players.length+' users</span></div><div class="user-list">'+players.map(u=>{
  const wallets=data.wallets.filter(w=>w.user_id===u.id);
- return '<details class="user-card" data-user-card="'+esc(u.id)+'" data-search="'+esc((u.name+' '+(u.wallet_id||'')+' '+(u.contact_email||u.email||'')+' '+(u.phone||'')).toLowerCase())+'" data-state="'+userState(u)+'"><summary>'+userBadge(u)+'<span class="user-label"><strong>'+esc(userDisplayName(u))+'</strong><small class="user-wallet-id"><span>Wallet ID: '+esc(u.wallet_id||'Not assigned')+'</span>'+ (u.wallet_id?'<button type="button" class="wallet-id-copy" data-copy-wallet-id="'+esc(u.wallet_id)+'" title="Copy Wallet ID" aria-label="Copy Wallet ID '+esc(u.wallet_id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg></button>':'')+'</small></span><span class="user-group">'+esc(groupName(u.group_id))+'</span>'+statePill(u)+'<span class="wallet-count">'+wallets.length+' wallets</span>'+(u.group_id?'<button type="button" class="secondary user-row-edit" data-edit-user="'+esc(u.id)+'" aria-label="Edit '+esc(userDisplayName(u))+'">Edit</button>':'')+'<span class="chevron">⌄</span></summary><div class="user-detail"><div class="user-contact-grid"><span class="user-contact"><span class="contact-label">Email</span> '+esc(u.contact_email||'Not provided')+contactCopy(u.contact_email,'Email')+'</span><span class="user-contact"><span class="contact-label">Phone</span> '+esc(u.phone||'Not provided')+contactCopy(u.phone,'Phone')+'</span></div><div class="account-access"><div><strong>Account access</strong><p>Disabling blocks sign-in on the app and website.</p><small>'+(u.disabled?'Account disabled':'Account enabled')+'</small></div><button type="button" class="secondary account-access-toggle" data-status="'+esc(u.id)+'" data-disabled="'+!u.disabled+'">'+(u.disabled?'Enable account':'Disable account')+'</button></div><div class="detail-heading"><span>WALLETS & BALANCES</span>'+ (u.group_id?'<button class="text-button" data-edit-user="'+esc(u.id)+'">Edit user details</button>':'') +'</div>'+ (wallets.length?wallets.map(w=>'<div class="wallet-row"><span class="asset-token '+esc(w.asset)+'">'+esc(w.asset.toUpperCase().slice(0,1))+'</span><div class="wallet-description"><strong>'+esc(assetName(w.asset))+'</strong><small>'+esc(w.asset.toUpperCase())+'</small></div><div class="wallet-amount">'+assetAmount(w.balance)+' <small>'+esc(w.asset.toUpperCase())+'</small></div><button class="primary" data-credit="'+esc(w.id)+'" '+(!u.group_id?'disabled title="Assign this user to a group first"':'')+'>Adjust balance</button><details class="wallet-address"><summary>Address</summary><span>'+esc(w.address)+contactCopy(w.address,'Wallet address')+'</span></details></div>').join(''):empty('No wallets yet. The user can create one in the app.'))+'</div></details>';
+ return '<details class="user-card" data-user-card="'+esc(u.id)+'" data-search="'+esc((u.name+' '+(u.wallet_id||'')+' '+(u.contact_email||u.email||'')+' '+(u.phone||'')).toLowerCase())+'" data-state="'+userState(u)+'"><summary>'+userBadge(u)+'<span class="user-label"><strong>'+esc(userDisplayName(u))+'</strong><small class="user-wallet-id"><span>Wallet ID: '+esc(u.wallet_id||'Not assigned')+'</span>'+ (u.wallet_id?'<button type="button" class="wallet-id-copy" data-copy-wallet-id="'+esc(u.wallet_id)+'" title="Copy Wallet ID" aria-label="Copy Wallet ID '+esc(u.wallet_id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg></button>':'')+'</small></span><span class="user-group">'+esc(groupName(u.group_id))+'</span>'+statePill(u)+'<span class="wallet-count">'+wallets.length+' wallets</span>'+(u.group_id?'<button type="button" class="secondary user-row-edit" data-edit-user="'+esc(u.id)+'" aria-label="Edit '+esc(userDisplayName(u))+'">Edit</button>':'')+'<span class="chevron">⌄</span></summary><div class="user-detail"><div class="user-contact-grid"><span class="user-contact"><span class="contact-label">Email</span> '+esc(u.contact_email||'Not provided')+contactCopy(u.contact_email,'Email')+'</span><span class="user-contact"><span class="contact-label">Phone</span> '+esc(u.phone||'Not provided')+contactCopy(u.phone,'Phone')+'</span></div><div class="account-access"><div><strong>Account access</strong><p>Disabling blocks sign-in on the app and website.</p><small>'+(u.disabled?'Account disabled':'Account enabled')+'</small></div><div class="account-access-actions"><button type="button" class="secondary" data-change-password="'+esc(u.id)+'">Change password</button><button type="button" class="secondary account-access-toggle" data-status="'+esc(u.id)+'" data-disabled="'+!u.disabled+'">'+(u.disabled?'Enable account':'Disable account')+'</button></div></div><div class="detail-heading"><span>WALLETS & BALANCES</span>'+ (u.group_id?'<button class="text-button" data-edit-user="'+esc(u.id)+'">Edit user details</button>':'') +'</div>'+ (wallets.length?wallets.map(w=>'<div class="wallet-row"><span class="asset-token '+esc(w.asset)+'">'+esc(w.asset.toUpperCase().slice(0,1))+'</span><div class="wallet-description"><strong>'+esc(assetName(w.asset))+'</strong><small>'+esc(w.asset.toUpperCase())+'</small></div><div class="wallet-amount">'+assetAmount(w.balance)+' <small>'+esc(w.asset.toUpperCase())+'</small></div><button class="primary" data-credit="'+esc(w.id)+'" '+(!u.group_id?'disabled title="Assign this user to a group first"':'')+'>Adjust balance</button><details class="wallet-address"><summary>Address</summary><span>'+esc(w.address)+contactCopy(w.address,'Wallet address')+'</span></details></div>').join(''):empty('No wallets yet. The user can create one in the app.'))+'</div></details>';
  }).join('')+'</div><div id="users-empty" class="empty" '+(players.length?'hidden':'')+'>No users found. Try another search or claim a wallet.</div></section>';}
 function goWorkspace(next){view=next;activeGroup=null;$('#message').textContent='';window.scrollTo({top:0,behavior:'auto'});return start({navigation:true}).catch(message);}
 function enhanceWorkspace(){
