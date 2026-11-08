@@ -98,6 +98,10 @@ const accountStatusKey=userId=>JSON.stringify([crmSessionGeneration,userId]);
 async function changeAccountStatus(button){
  const userId=button.dataset.status,disabled=button.dataset.disabled==='true',key=accountStatusKey(userId),session=crmSessionGeneration,owner=data?.user.id;
  if(!owner||accountStatusPending.has(key))return;
+ const user=data.users.find(u=>u.id===userId);if(!user)return;
+ const title=CrmLocale.t(disabled?'Disable this account?':'Enable this account?');
+ const effect=CrmLocale.t(disabled?'This blocks access to the app and website until you enable the account again.':'This allows the user to sign in to the app and website again.');
+ if(!window.confirm(title+'\n\n'+userDisplayName(user)+(user.wallet_id?' · '+user.wallet_id:'')+'\n\n'+effect))return;
  accountStatusPending.add(key);button.disabled=true;button.setAttribute('aria-busy','true');button.textContent=CrmLocale.t(disabled?'Disabling…':'Enabling…');let applied=false;
  const current=()=>session===crmSessionGeneration&&data?.user.id===owner;
  try{

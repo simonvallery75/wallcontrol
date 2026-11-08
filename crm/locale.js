@@ -1,5 +1,9 @@
 window.CrmLocale=(()=>{
- const rows=`Change password|Passwort ändern
+ const rows=`Disable this account?|Dieses Konto sperren?
+Enable this account?|Dieses Konto aktivieren?
+This blocks access to the app and website until you enable the account again.|Der Zugriff auf die App und die Website wird gesperrt, bis Sie das Konto wieder aktivieren.
+This allows the user to sign in to the app and website again.|Der Benutzer kann sich wieder in der App und auf der Website anmelden.
+Change password|Passwort ändern
 New password|Neues Passwort
 Confirm new password|Neues Passwort bestätigen
 Changing…|Wird geändert…
