@@ -24,6 +24,11 @@ Account enabled. The user can sign in again.|Konto aktiviert. Der Benutzer kann 
 Account disabled. Refresh to reload the latest account details.|Konto gesperrt. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
 Account enabled. Refresh to reload the latest account details.|Konto aktiviert. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
 Online apps|Apps online
+User ID|Benutzer-ID
+App version|App-Version
+Platform|Plattform
+Sessions|Sitzungen
+User IDs are not available for this snapshot. Use Refresh to check again.|Benutzer-IDs sind für diese Momentaufnahme nicht verfügbar. Erneut mit „Aktualisieren“ prüfen.
 Online at last check|Bei der letzten Prüfung online
 Desktop sessions active in the 5 minutes before this check.|Desktop-Sitzungen, die in den 5 Minuten vor dieser Prüfung aktiv waren.
 App activity is not available yet.|App-Aktivität ist noch nicht verfügbar.

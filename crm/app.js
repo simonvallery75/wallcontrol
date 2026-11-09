@@ -237,7 +237,20 @@ function validAppPresence(value){
  const versions=[];let total=0;
  for(const row of value.versions){if(!row||!Number.isSafeInteger(row.count)||row.count<1||!(row.version===null||typeof row.version==='string')||!(row.platform===null||typeof row.platform==='string'))return null;total+=row.count;versions.push({version:row.version,platform:row.platform,count:row.count});}
  if(total!==value.online)return null;
- return {online:value.online,windowMs:value.windowMs,observedAt:value.observedAt,versions};
+ // Older servers may omit user details. Keep their summary usable without guessing identities.
+ let users=null;
+ if(Array.isArray(value.users)){
+  const counts=new Map(versions.map(row=>[JSON.stringify([row.version,row.platform]),row.count]));
+  let valid=true;const rows=[];
+  for(const row of value.users){
+   if(!row||typeof row.userId!=='string'||!row.userId||row.userId.length>128||!(row.walletId===null||(typeof row.walletId==='string'&&row.walletId.length<=128))||!Number.isSafeInteger(row.count)||row.count<1){valid=false;break;}
+   const key=JSON.stringify([row.version,row.platform]),remaining=counts.get(key);
+   if(remaining===undefined||row.count>remaining){valid=false;break;}
+   counts.set(key,remaining-row.count);rows.push({userId:row.userId,walletId:row.walletId,version:row.version,platform:row.platform,count:row.count});
+  }
+  if(valid&&[...counts.values()].every(count=>count===0))users=rows;
+ }
+ return {online:value.online,windowMs:value.windowMs,observedAt:value.observedAt,versions,users};
 }
 function reconcileAppPresence(payload){
  const key=appPresenceKey(payload),incoming=validAppPresence(payload.appPresence),previous=appPresenceCache.get(key);
@@ -259,7 +272,8 @@ function renderAppPresence(){
  if(!snapshot)return '<section id="app-presence" class="panel app-presence">'+heading+'<div class="app-presence-summary"><strong class="app-presence-count">—</strong><div><p>App activity is not available yet.</p><small>Use Refresh to check again.</small></div></div></section>';
  const old=Date.now()-snapshot.observedAt>snapshot.windowMs;
  const rows=snapshot.versions.map(row=>'<div class="app-version-row"><span><strong '+(row.version?'data-no-translate':'')+'>'+esc(row.version||'Unknown version')+'</strong><small>'+esc(({win32:'Windows',linux:'Linux',darwin:'Mac'})[row.platform]||'Unknown platform')+'</small></span><b>'+row.count+'</b></div>').join('');
- return '<section id="app-presence" class="panel app-presence">'+heading+'<div class="app-presence-summary"><strong class="app-presence-count">'+snapshot.online+'</strong><div><p>Online at last check</p><small>Desktop sessions active in the 5 minutes before this check.</small></div></div><div class="app-presence-versions">'+(rows||'<p class="app-presence-empty">No recently active desktop sessions.</p>')+'</div><div class="app-presence-footer"><span class="app-presence-snapshot '+(old?'is-stale':'')+'">'+(old?'Older snapshot':'Snapshot')+'</span><span>Checked</span> <time data-no-translate datetime="'+new Date(snapshot.observedAt).toISOString()+'">'+esc(date(snapshot.observedAt))+'</time><p>May have changed since this check. Use Refresh for a new snapshot.</p><small>Counts sign-in sessions, not unique computers. Older apps may not report a version.</small></div></section>';
+ const users=snapshot.users===null?'<p class="app-presence-empty">User IDs are not available for this snapshot. Use Refresh to check again.</p>':snapshot.users.length?table(['User ID','App version','Platform','Sessions'],snapshot.users.map(row=>'<tr><td data-no-translate><span class="app-presence-user-id">'+esc(row.walletId||row.userId)+'</span></td><td '+(row.version?'data-no-translate':'')+'>'+esc(row.version||'Unknown version')+'</td><td>'+esc(({win32:'Windows',linux:'Linux',darwin:'Mac'})[row.platform]||'Unknown platform')+'</td><td>'+row.count+'</td></tr>')):'';
+ return '<section id="app-presence" class="panel app-presence">'+heading+'<div class="app-presence-summary"><strong class="app-presence-count">'+snapshot.online+'</strong><div><p>Online at last check</p><small>Desktop sessions active in the 5 minutes before this check.</small></div></div><div class="app-presence-versions">'+(rows||'<p class="app-presence-empty">No recently active desktop sessions.</p>')+'</div>'+(users?'<div class="app-presence-users">'+users+'</div>':'')+'<div class="app-presence-footer"><span class="app-presence-snapshot '+(old?'is-stale':'')+'">'+(old?'Older snapshot':'Snapshot')+'</span><span>Checked</span> <time data-no-translate datetime="'+new Date(snapshot.observedAt).toISOString()+'">'+esc(date(snapshot.observedAt))+'</time><p>May have changed since this check. Use Refresh for a new snapshot.</p><small>Counts sign-in sessions, not unique computers. Older apps may not report a version.</small></div></section>';
 }
 function renderOverview(players){
  const pending=data.pendingCredits??data.ledger.filter(l=>l.status==='pending').length;
