@@ -24,6 +24,10 @@ Account enabled. The user can sign in again.|Konto aktiviert. Der Benutzer kann 
 Account disabled. Refresh to reload the latest account details.|Konto gesperrt. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
 Account enabled. Refresh to reload the latest account details.|Konto aktiviert. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
 Date unavailable|Datum nicht verfügbar
+Web|Web
+Web wallet|Web-Wallet
+Desktop and web sessions active in the 5 minutes before this check.|Desktop- und Web-Sitzungen, die in den 5 Minuten vor dieser Prüfung aktiv waren.
+No recently active sessions.|Keine kürzlich aktiven Sitzungen.
 Online apps|Apps online
 User ID|Benutzer-ID
 App version|App-Version
