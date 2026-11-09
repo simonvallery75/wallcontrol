@@ -23,6 +23,7 @@ Account disabled. App and website access is blocked.|Konto gesperrt. Der Zugriff
 Account enabled. The user can sign in again.|Konto aktiviert. Der Benutzer kann sich wieder anmelden.
 Account disabled. Refresh to reload the latest account details.|Konto gesperrt. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
 Account enabled. Refresh to reload the latest account details.|Konto aktiviert. Aktualisieren Sie die Seite, um die neuesten Kontodaten zu laden.
+Date unavailable|Datum nicht verfügbar
 Online apps|Apps online
 User ID|Benutzer-ID
 App version|App-Version
