@@ -28,6 +28,21 @@ Web|Web
 Web wallet|Web-Wallet
 Desktop and web sessions active in the 5 minutes before this check.|Desktop- und Web-Sitzungen, die in den 5 Minuten vor dieser Prüfung aktiv waren.
 No recently active sessions.|Keine kürzlich aktiven Sitzungen.
+Remove balance|Guthaben entfernen
+Remove with note|Mit Notiz entfernen
+Crypto amount|Kryptobetrag
+Remove all available balance|Gesamtes verfügbares Guthaben entfernen
+Remove all uses the available balance when confirmed. Pending credits and amounts reserved for requests are not removed.|Entfernt wird das bei Bestätigung verfügbare Guthaben. Ausstehende Gutschriften und reservierte Beträge bleiben bestehen.
+Note shown in app history|Notiz im App-Verlauf
+This action is recorded in the CRM audit log.|Diese Aktion wird im CRM-Aktivitätsprotokoll erfasst.
+Confirm removal|Entfernen bestätigen
+All available balance|Gesamtes verfügbares Guthaben
+The balance changes without an entry in app history.|Das Guthaben ändert sich ohne Eintrag im App-Verlauf.
+The amount and your note will appear in app history.|Der Betrag und Ihre Notiz erscheinen im App-Verlauf.
+Enter a positive crypto amount with up to 8 decimals|Geben Sie einen positiven Kryptobetrag mit bis zu 8 Dezimalstellen ein
+Enter a note.|Geben Sie eine Notiz ein.
+Balance removed.|Guthaben entfernt.
+Note|Notiz
 Online apps|Apps online
 User ID|Benutzer-ID
 App version|App-Version

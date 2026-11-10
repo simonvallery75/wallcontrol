@@ -28,3 +28,6 @@ dialog{padding:27px 28px;border-radius:19px;width:min(530px,calc(100vw - 28px));
 .account-access-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;flex-shrink:0}.account-access-actions button{min-height:38px}.account-access-actions button:disabled{opacity:.55;cursor:wait}#user-password-account{overflow-wrap:anywhere}@media(max-width:680px){.account-access-actions{display:grid;grid-template-columns:1fr;width:100%}.account-access-actions button{width:100%}}
 
 .user-created{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.5;margin-top:4px;color:#a0b29d;font-size:10px}
+
+.wallet-row [data-remove-balance]{font-size:11px;white-space:normal}#balance-removal-dialog input[type=checkbox]{width:auto;margin-right:8px}#balance-removal-dialog textarea{width:100%;resize:vertical}
+@media(max-width:680px){.wallet-row [data-remove-balance]{width:100%}}
