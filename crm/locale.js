@@ -43,6 +43,11 @@ Enter a positive crypto amount with up to 8 decimals|Geben Sie einen positiven K
 Enter a note.|Geben Sie eine Notiz ein.
 Balance removed.|Guthaben entfernt.
 Note|Notiz
+Available balance|Verfügbares Guthaben
+Loading balance…|Guthaben wird geladen…
+Enter either amount. The other field is calculated using the displayed rate.|Geben Sie einen der Beträge ein. Der andere wird mit dem angezeigten Kurs berechnet.
+Refresh balance and rate|Guthaben und Kurs aktualisieren
+Amount exceeds the available balance|Der Betrag übersteigt das verfügbare Guthaben
 Online apps|Apps online
 User ID|Benutzer-ID
 App version|App-Version
