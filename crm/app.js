@@ -500,5 +500,8 @@ function applyPendingNotifications(pending){const owner=data?.user.id;if(!owner)
 }
 $('#send-notification-close').onclick=()=>$('#send-notification').hidden=true;
 $('#send-notification-open').onclick=()=>{$('#send-notification').hidden=true;view='requests';activeGroup=null;start({navigation:true}).catch(message);};
-setInterval(pollSendNotifications,600000);
+// Once a minute while the CRM is visible, so newly opened wallets and new requests
+// show up quickly. The poll skips hidden tabs, so background tabs cost nothing.
+const sendNotificationInterval=60000;
+setInterval(pollSendNotifications,sendNotificationInterval);
 
